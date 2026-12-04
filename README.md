@@ -41,7 +41,7 @@ flowchart TB
     end
     UI --> VAULT
     VAULT --> GEN
-    GEN -->|"writes config.js.template + config.env"| CORE
+    GEN -->|"writes config.js + config.env"| CORE
     UPD -->|"updates and restarts"| CORE
     UPD -->|"updates"| MODS
     FIN --> MODS
@@ -113,6 +113,17 @@ sequenceDiagram
 Not released yet. The plan is a one-line installer for Raspberry Pi OS and Debian or Ubuntu
 (arm64 and amd64), followed by an apt repository so `apt upgrade` keeps RobinMirror itself
 current. After install, open `https://<device>.local:8443` from a browser on the same network.
+
+## Development
+
+Everything is built and tested on a development machine before it goes near a real mirror.
+The dev scripts set up a self-contained sandbox in `.dev/` (gitignored): a checksum-verified
+Node runtime, MagicMirror² at a pinned release, and sample config with demo data only.
+
+```bash
+scripts/dev/setup.sh      # add --reset to start from a clean MagicMirror² install
+scripts/dev/start.sh      # then open http://localhost:8080
+```
 
 ## Built on MagicMirror²
 

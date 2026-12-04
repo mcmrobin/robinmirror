@@ -47,7 +47,7 @@ MagicMirror modules (starting with the finance module).
 │   ├─ Web UI: modules, layout editor, settings, accounts, updates   │
 │   ├─ API + SQLite state store (layout, module settings, history)   │
 │   ├─ Secret vault (encrypted; key readable only by the service)    │
-│   ├─ Config generator → MagicMirror config.js.template + config.env│
+│   ├─ Config generator → MagicMirror config.js + config.env          │
 │   ├─ Updater (core + modules, health check, rollback)              │
 │   └─ Connectors: SimpleFIN / Plaid sync, rules, rollups            │
 │                                                                    │
@@ -69,14 +69,17 @@ MagicMirror modules (starting with the finance module).
 
 - The control panel's SQLite database is the source of truth: which modules are
   installed, their region and order, and their settings.
-- On every change, robinmirror regenerates MagicMirror's
-  `config/config.js.template` and `config/config.env`, then asks MagicMirror to
-  reload. MagicMirror natively substitutes `${VAR}` values from `config.env`, so
-  secrets never sit in `config.js` in plain text in the repo or the UI export.
-- `config.env` is written with mode 0600, owned by the MagicMirror user, at
-  service start. Honest limit: the mirror itself needs the real values at
-  runtime, so anyone with root on the Pi can read them. Encryption protects
-  backups, exports and the database file, not a compromised Pi.
+- On every change, robinmirror regenerates MagicMirror's `config/config.js`
+  and `config/config.env`, then asks MagicMirror to reload. MagicMirror
+  substitutes `${VAR}` placeholders in `config.js` from `config.env`, and any
+  variable named `SECRET_*` is redacted from the copy of the config sent to the
+  browser. Calendar links, API keys and tokens are therefore written only as
+  `SECRET_*` values in `config.env`. (Checked against MagicMirror² v2.38.0: the
+  older `config.js.template` mechanism is deprecated and ignored.)
+- `config.env` is written with mode 0600, owned by the MagicMirror user. Honest
+  limit: the mirror needs the real values at runtime, so anyone with root on the
+  device can read them. Encryption protects backups, exports and the database
+  file, not a compromised device.
 - **Import**: a first-run wizard reads your existing `config.js` and turns it
   into control-panel state, so nothing has to be re-entered.
 
