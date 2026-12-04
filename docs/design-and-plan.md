@@ -59,11 +59,18 @@ MagicMirror modules (starting with the finance module).
 
 ### 3.1 Processes and supervision
 
-- Two systemd units, `magicmirror.service` and `robinmirror.service`, plus a
-  `robinmirror-update.timer` for the nightly update window. This replaces pm2 /
-  autostart scripts and gives restart-on-failure and logs via `journalctl`.
-- robinmirror runs as its own system user; MagicMirror runs as the desktop
-  user that owns the display session.
+- Systemd user services of the mirror's account (with linger, so they run at
+  boot without a login): `robinmirror-mm.service` (MagicMirror² in server-only
+  mode), `robinmirror.service` (control panel), and `robinmirror-update.timer`
+  for the nightly update window. This replaces pm2 / autostart scripts and gives
+  restart-on-failure and logs via `journalctl --user`.
+- The screen is a Chromium kiosk window started at login, instead of
+  MagicMirror²'s bundled Electron. It reloads itself when the server restarts,
+  which is what lets the health check see the real display, and it removes a
+  large dependency from every core update.
+- Everything runs as the one mirror account. A separate service account was
+  considered, but the mirror itself has to read the personal values at runtime,
+  so it would add moving parts without protecting anything extra.
 
 ### 3.2 Source of truth for configuration
 
