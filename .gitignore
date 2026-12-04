@@ -9,7 +9,8 @@ coverage/
 *.env
 config.env
 config.js
-!**/templates/**/config.js
+# Exception: the generic sample config used for local development
+!dev/config.js
 *.sqlite
 *.sqlite3
 *.db
