@@ -8,7 +8,9 @@ import type { StateStore } from "../updater/state.ts";
 import { isPlan } from "../updater/targets.ts";
 import type { Updater } from "../updater/updater.ts";
 import { Auth } from "./auth.ts";
+import { randomUUID } from "node:crypto";
 import { ConfigService } from "./config-service.ts";
+import { GoogleCalendars, GoogleError } from "./google.ts";
 import { validateConfig, type MirrorConfig } from "./mirror-config.ts";
 import type { ModuleManager } from "./modules.ts";
 import { REGIONS } from "./regions.ts";
@@ -27,6 +29,8 @@ export interface AppDeps {
 	uiDir?: string;
 	secureCookies?: boolean;
 	vault?: Vault;
+	/** The control panel's own port, used for Google's loopback redirect and local calendar feeds. */
+	panelPort?: number;
 }
 
 const COOKIE = "rm_session";
@@ -180,6 +184,132 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 		if (referencedSecrets(cfg).has(req.params.name)) return fail(reply, 409, "It's still used in a module's settings");
 		await vault.delete(req.params.name);
 		return { ok: true };
+	});
+
+	// ---- Google calendars ----
+
+	const google = new GoogleCalendars({ stateDir: deps.stateDir, vault });
+	const panelPort = deps.panelPort ?? 8090;
+	const feedSecret = (feed: string) => `SECRET_GCAL_${feed.slice(0, 12).toUpperCase()}`;
+	const isLoopback = (req: FastifyRequest) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "");
+	const gfail = (reply: FastifyReply, e: unknown) =>
+		e instanceof GoogleError ? fail(reply, 400, e.message, { reconnect: e.reconnect }) : fail(reply, 500, (e as Error).message);
+
+	/** Add or remove a Google calendar's local feed in the mirror's calendar module, then apply. */
+	async function syncCalendarEntry(feed: string, shown: boolean, info: { name: string; color?: string }) {
+		const cfg = structuredClone(await loadConfig());
+		const ref = `\${${feedSecret(feed)}}`;
+		let cal = cfg.modules.find((m) => m.module === "calendar");
+		if (!cal && shown) {
+			cal = { uid: randomUUID(), module: "calendar", position: "top_left", header: "Calendar", config: { calendars: [] } };
+			cfg.modules.push(cal);
+		}
+		if (!cal) return { ok: true as const, notes: [] as string[] };
+		const list = (Array.isArray(cal.config.calendars) ? cal.config.calendars : []) as Record<string, unknown>[];
+		const rest = list.filter((c) => c.url !== ref);
+		cal.config.calendars = shown ? [...rest, { name: info.name, url: ref, ...(info.color && { color: info.color }) }] : rest;
+		if (shown) await vault.set(feedSecret(feed), `http://127.0.0.1:${panelPort}/feeds/google/${feed}.ics`, `Google calendar feed: ${info.name}`, "google-feed");
+		const r = await applyToMirror(cfg);
+		if (r.ok) {
+			await svc.commit(cfg);
+			if (!shown) await vault.delete(feedSecret(feed));
+		}
+		return r;
+	}
+
+	app.get("/api/google", async () => google.status());
+
+	app.put<{ Body: { clientId?: string; clientSecret?: string } }>("/api/google/client", async (req, reply) => {
+		try {
+			await google.setClient(String(req.body?.clientId ?? ""), String(req.body?.clientSecret ?? ""));
+			return { ok: true };
+		} catch (e) {
+			return gfail(reply, e);
+		}
+	});
+
+	app.post<{ Body: { reconnect?: string } }>("/api/google/connect", async (req, reply) => {
+		try {
+			return { url: await google.startSignIn(panelPort, req.body?.reconnect) };
+		} catch (e) {
+			return gfail(reply, e);
+		}
+	});
+
+	app.post<{ Body: { url?: string } }>("/api/google/complete", async (req, reply) => {
+		try {
+			return { account: await google.finishSignIn(String(req.body?.url ?? "")) };
+		} catch (e) {
+			return gfail(reply, e);
+		}
+	});
+
+	// Google redirects here when the browser is on this same device. The one-time state value authorizes it.
+	app.get("/oauth/google/callback", async (req, reply) => {
+		reply.type("text/html");
+		const page = (title: string, text: string) =>
+			`<!doctype html><meta name="viewport" content="width=device-width"><title>${title}</title><body style="font-family:system-ui;background:#0d0f12;color:#e8eaed;display:grid;place-items:center;min-height:90vh"><div style="max-width:420px"><h2>${title}</h2><p>${text}</p></div>`;
+		try {
+			const a = await google.finishSignIn(req.url);
+			return page("Google account connected", `${a.email.replace(/[<>&]/g, "")} is connected. You can close this tab and go back to the RobinMirror control panel.`);
+		} catch (e) {
+			return page("Couldn't connect", (e as Error).message.replace(/[<>&]/g, ""));
+		}
+	});
+
+	app.post<{ Params: { id: string } }>("/api/google/accounts/:id/refresh", async (req, reply) => {
+		try {
+			return { account: await google.refreshCalendarList(req.params.id) };
+		} catch (e) {
+			return gfail(reply, e);
+		}
+	});
+
+	app.put<{ Params: { id: string }; Body: { calendarId?: string; shown?: boolean } }>("/api/google/accounts/:id/calendars", async (req, reply) => {
+		const calendarId = String(req.body?.calendarId ?? "");
+		const shown = !!req.body?.shown;
+		return lock.run(async () => {
+			try {
+				const before = (await google.load()).accounts.find((a) => a.id === req.params.id)?.calendars.find((c) => c.id === calendarId);
+				const { feed, calendar } = await google.setShown(req.params.id, calendarId, shown);
+				const key = feed ?? before?.feed;
+				if (!key) return { ok: true };
+				if (shown) {
+					// Make sure Google answers before the mirror depends on it.
+					await google.feed(key);
+				}
+				const r = await syncCalendarEntry(key, shown, { name: calendar.summary, color: calendar.color });
+				if (r.ok) return { ok: true, notes: r.notes ?? [] };
+				await google.setShown(req.params.id, calendarId, !shown);
+				return fail(reply, 422, "The mirror didn't work with this change, so it was undone", { problems: r.problems });
+			} catch (e) {
+				return gfail(reply, e);
+			}
+		});
+	});
+
+	app.delete<{ Params: { id: string } }>("/api/google/accounts/:id", async (req, reply) =>
+		lock.run(async () => {
+			const a = (await google.load()).accounts.find((x) => x.id === req.params.id);
+			if (!a) return fail(reply, 404, "Unknown account");
+			for (const c of a.calendars) if (c.feed) await syncCalendarEntry(c.feed, false, { name: c.summary });
+			await google.removeAccount(a.id);
+			return { ok: true };
+		})
+	);
+
+	// Local iCal feeds for MagicMirror²'s calendar module. Only answers on this device.
+	app.get<{ Params: { key: string } }>("/feeds/google/:key", async (req, reply) => {
+		if (!isLoopback(req)) return reply.code(403).send("Forbidden");
+		const key = req.params.key.replace(/\.ics$/, "");
+		if (!/^[a-f0-9]{32}$/.test(key)) return reply.code(404).send("Not found");
+		try {
+			const ics = await google.feed(key);
+			if (!ics) return reply.code(404).send("Not found");
+			return reply.type("text/calendar; charset=utf-8").send(ics);
+		} catch (e) {
+			return reply.code(502).send((e as Error).message);
+		}
 	});
 
 	// ---- Modules ----

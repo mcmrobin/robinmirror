@@ -23,6 +23,7 @@ to run a mirror day to day.
 | Layout | Type region names like `top_left` in `config.js` | Drag modules onto a picture of the screen |
 | Module settings | Hand-edit JavaScript objects | Forms with validation |
 | Calendar links, API keys | Plain text in `config.js` | Entered in forms, stored encrypted on the device |
+| Private Google calendars | Copy each calendar's secret iCal link | Sign in with Google and tick the calendars to show |
 | Bank data | Not available | Read-only bank connection with utility and spending trends |
 | Running | Start it yourself, or pm2 / autostart scripts | systemd services with restart on failure and logs |
 

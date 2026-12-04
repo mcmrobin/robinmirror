@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "./api.ts";
+import { CalendarsPage } from "./Calendars.tsx";
 import { LayoutPage } from "./Layout.tsx";
 import { ModulesPage } from "./Modules.tsx";
 import { SettingsPage } from "./Settings.tsx";
 import { UpdatesPage } from "./Updates.tsx";
 
-type Tab = "layout" | "modules" | "updates" | "settings";
+type Tab = "layout" | "calendars" | "modules" | "updates" | "settings";
 const TABS: { id: Tab; label: string }[] = [
 	{ id: "layout", label: "Layout" },
+	{ id: "calendars", label: "Calendars" },
 	{ id: "modules", label: "Modules" },
 	{ id: "updates", label: "Updates" },
 	{ id: "settings", label: "Settings" }
@@ -47,6 +49,7 @@ export function App() {
 			</header>
 			<main>
 				{tab === "layout" && <LayoutPage />}
+				{tab === "calendars" && <CalendarsPage />}
 				{tab === "modules" && <ModulesPage />}
 				{tab === "updates" && <UpdatesPage />}
 				{tab === "settings" && <SettingsPage />}
