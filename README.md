@@ -1,0 +1,129 @@
+# RobinMirror
+
+RobinMirror turns a [MagicMirror²](https://github.com/MagicMirrorOrg/MagicMirror) smart mirror
+into an appliance you install once and then manage from a browser. It installs MagicMirror²,
+keeps it and its modules up to date on its own, and gives you a control panel for modules,
+layout, calendars, and accounts, so you never edit `config.js` or SSH in to pull and rebuild.
+
+> Status: planning. The architecture and roadmap are in [docs/design-and-plan.md](docs/design-and-plan.md).
+
+## What RobinMirror adds on top of MagicMirror²
+
+MagicMirror² is the display engine: it draws the screen, runs the modules, and has a large
+community module ecosystem. RobinMirror does not replace or fork it. It adds the parts you need
+to run a mirror day to day.
+
+| | MagicMirror² on its own | With RobinMirror |
+|---|---|---|
+| Install | Clone, install Node, `npm run install-mm`, set up autostart by hand | One installer (later an apt package) sets up everything as system services |
+| Updates | `git pull` + `npm install` per module and for core, then restart | Nightly automatic updates of core and modules, health check, automatic rollback |
+| Adding modules | Clone into `modules/`, read its README, edit `config.js` | Search and add from the control panel |
+| Layout | Type region names like `top_left` in `config.js` | Drag modules onto a picture of the screen |
+| Module settings | Hand-edit JavaScript objects | Forms with validation |
+| Calendar links, API keys | Plain text in `config.js` | Entered in forms, stored encrypted on the device |
+| Bank data | Not available | Read-only bank connection with utility and spending trends |
+| Running | Start it yourself, or pm2 / autostart scripts | systemd services with restart on failure and logs |
+
+```mermaid
+flowchart TB
+    subgraph RM["RobinMirror (this project)"]
+        direction LR
+        UI["Control panel<br/>(web, LAN only)"]
+        UPD["Updater<br/>health check + rollback"]
+        VAULT["Encrypted local store<br/>settings + secrets"]
+        GEN["Config generator"]
+        FIN["Finance connector<br/>+ MMM-HomeFinance"]
+    end
+    subgraph MM["MagicMirror² (unmodified upstream)"]
+        direction LR
+        CORE["Core + display"]
+        MODS["Modules<br/>clock, calendar, weather, 3rd-party"]
+    end
+    UI --> VAULT
+    VAULT --> GEN
+    GEN -->|"writes config.js.template + config.env"| CORE
+    UPD -->|"updates and restarts"| CORE
+    UPD -->|"updates"| MODS
+    FIN --> MODS
+    CORE --- MODS
+```
+
+## Where your data lives
+
+This repository contains only the app. Your calendar links, bank connection, API keys, layout,
+and every other customization are stored **only on the device where RobinMirror is installed**.
+None of it is ever written back to this repository or sent anywhere except the service it
+belongs to (for example, your calendar provider or bank aggregator).
+
+```mermaid
+flowchart LR
+    subgraph GH["GitHub (public)"]
+        REPO["RobinMirror app code<br/>releases + installer"]
+    end
+    subgraph DEV["Your Raspberry Pi or Linux box"]
+        APP["RobinMirror app"]
+        DATA[("Local encrypted store<br/>calendars, bank token,<br/>API keys, layout")]
+        MIRROR["MagicMirror² display"]
+    end
+    PHONE["Your laptop or phone<br/>(browser on home network)"]
+    CAL["Calendar provider<br/>(iCal links)"]
+    BANK["Bank aggregator<br/>(read-only)"]
+    WX["Weather API"]
+
+    REPO -->|"install + app updates (download only)"| APP
+    PHONE -->|"configure"| APP
+    APP <--> DATA
+    APP --> MIRROR
+    MIRROR -->|"fetch events"| CAL
+    APP -->|"sync transactions"| BANK
+    MIRROR -->|"fetch forecast"| WX
+    DATA -.->|"never uploaded"| REPO
+    linkStyle 7 stroke:#d33,stroke-dasharray: 5 5
+```
+
+- Downloads flow one way: from GitHub to your device.
+- Secrets are encrypted at rest in the local store. The mirror gets them at runtime through a
+  file readable only by the mirror's user.
+- The control panel listens on your home network only.
+
+## How updates work
+
+```mermaid
+sequenceDiagram
+    participant T as Nightly timer
+    participant U as Updater
+    participant G as GitHub (MagicMirror² + modules)
+    participant M as MagicMirror²
+    T->>U: start update window
+    U->>G: check core release tag and module commits
+    G-->>U: new versions available
+    U->>U: snapshot current versions and config
+    U->>M: install update, restart
+    U->>M: health check (page loads, modules report no errors)
+    alt healthy
+        U->>U: record success
+    else broken
+        U->>M: restore snapshot, restart
+        U->>U: mark version as bad, show notice in control panel
+    end
+```
+
+## Install
+
+Not released yet. The plan is a one-line installer for Raspberry Pi OS and Debian or Ubuntu
+(arm64 and amd64), followed by an apt repository so `apt upgrade` keeps RobinMirror itself
+current. After install, open `https://<device>.local:8443` from a browser on the same network.
+
+## Built on MagicMirror²
+
+RobinMirror would not exist without **MagicMirror²**, created by
+[Michael Teeuw](https://github.com/MichMich) and maintained by the
+[MagicMirrorOrg](https://github.com/MagicMirrorOrg) community under the MIT License.
+RobinMirror installs and configures an unmodified upstream MagicMirror² release. It is an
+independent project and is not affiliated with or endorsed by the MagicMirror² project.
+
+See [NOTICE.md](NOTICE.md) for full third-party credits and license texts.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

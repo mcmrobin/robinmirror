@@ -1,0 +1,28 @@
+# Dependencies and builds
+node_modules/
+dist/
+build/
+coverage/
+
+# Personal data: never commit (this repo is public)
+.env
+*.env
+config.env
+config.js
+!**/templates/**/config.js
+*.sqlite
+*.sqlite3
+*.db
+.secrets/
+secrets/
+vault/
+backups/
+pi-backup/
+*.key
+*.pem
+*.ics
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
