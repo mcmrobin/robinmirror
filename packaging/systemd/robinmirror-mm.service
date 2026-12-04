@@ -1,0 +1,15 @@
+[Unit]
+Description=MagicMirror² (server, managed by RobinMirror)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@PREFIX@/MagicMirror
+ExecStart=@PREFIX@/node/bin/node ./serveronly
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=default.target

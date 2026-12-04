@@ -2,21 +2,19 @@ import fastifyCookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { parseEnv } from "node:util";
 import type { HealthCheck } from "../updater/health.ts";
 import type { MirrorProcess } from "../updater/process.ts";
 import type { StateStore } from "../updater/state.ts";
 import { isPlan } from "../updater/targets.ts";
 import type { Updater } from "../updater/updater.ts";
 import { Auth } from "./auth.ts";
-import { MirrorConfigStore, validateConfig, type MirrorConfig } from "./mirror-config.ts";
+import { ConfigService } from "./config-service.ts";
+import { validateConfig, type MirrorConfig } from "./mirror-config.ts";
 import type { ModuleManager } from "./modules.ts";
 import { REGIONS } from "./regions.ts";
 import { FIELD_HINTS } from "./hints.ts";
 import { extractSecrets, referencedSecrets } from "./secrets.ts";
-import { renderEnvFile, SECRET_NAME, Vault, writeEnvFile } from "./vault.ts";
+import { SECRET_NAME, type Vault } from "./vault.ts";
 
 export interface AppDeps {
 	stateDir: string;
@@ -46,8 +44,8 @@ class Lock {
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 	const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
 	const auth = new Auth(deps.stateDir);
-	const configs = new MirrorConfigStore({ stateDir: deps.stateDir, mmDir: deps.mmDir });
-	const vault = deps.vault ?? new Vault({ stateDir: deps.stateDir });
+	const svc = new ConfigService({ stateDir: deps.stateDir, mmDir: deps.mmDir, vault: deps.vault });
+	const vault = svc.vault;
 	const lock = new Lock();
 
 	await app.register(fastifyCookie);
@@ -108,41 +106,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
 	// ---- Mirror config ----
 
-	const envFile = join(deps.mmDir, "config", "config.env");
+	const loadConfig = () => svc.load();
 
-	/** Load the panel's config; on first run import config.js and move personal values into the vault. */
-	async function loadConfig(): Promise<MirrorConfig> {
-		const firstRun = !existsSync(configs.file);
-		const cfg = await configs.load();
-		if (firstRun) {
-			// Values already in config.env (e.g. hand-made SECRET_* entries) move into the vault too.
-			try {
-				const env = parseEnv(await readFile(envFile, "utf8"));
-				for (const [k, v] of Object.entries(env)) if (SECRET_NAME.test(k) && v) await vault.set(k, v, "Imported from config.env", "imported");
-			} catch {}
-			if ((await extractSecrets(cfg, vault)).length) await configs.saveState(cfg);
-		}
-		return cfg;
-	}
-
-	/**
-	 * Write config.js and config.env, restart the mirror, and check it. If it isn't healthy,
-	 * put both files back and restart again.
-	 */
+	/** Write config files, restart the mirror and check it; put the old files back if it isn't healthy. */
 	async function applyToMirror(cfg: MirrorConfig) {
-		const previousEnv = await readFile(envFile, "utf8").catch(() => undefined);
-		const secrets = await vault.reveal();
-		const wanted = referencedSecrets(cfg);
-		const missing = [...wanted].filter((n) => !(n in secrets));
-		if (missing.length) return { ok: false as const, problems: missing.map((n) => `${n} is used in the settings but has no saved value`) };
-		const backup = await configs.writeConfigJs(cfg);
-		await writeEnvFile(envFile, renderEnvFile(Object.fromEntries(Object.entries(secrets).filter(([k]) => wanted.has(k)))));
+		const w = await svc.write(cfg);
+		if (!w.ok) return { ok: false as const, problems: w.problems };
 		await deps.health.mark();
 		await deps.mirror.restart();
 		const h = await deps.health.check();
 		if (h.ok) return { ok: true as const, notes: h.notes ?? [] };
-		if (backup) await configs.restoreConfigJs(backup);
-		if (previousEnv !== undefined) await writeEnvFile(envFile, previousEnv);
+		await w.undo();
 		await deps.mirror.restart();
 		return { ok: false as const, problems: h.problems, restored: true };
 	}
@@ -159,8 +133,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 			await extractSecrets(cfg, vault);
 			const r = await applyToMirror(cfg);
 			if (r.ok) {
-				await configs.saveState(cfg);
-				await vault.prune("config", referencedSecrets(cfg));
+				await svc.commit(cfg);
 				return { ok: true, notes: r.notes, config: cfg };
 			}
 			return fail(

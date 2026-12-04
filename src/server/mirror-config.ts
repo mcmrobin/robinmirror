@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import vm from "node:vm";
 import { isRegion } from "./regions.ts";
@@ -145,10 +145,14 @@ export class MirrorConfigStore {
 
 	/** Write config.js, keeping the previous one. Returns the backup path so the caller can restore it. */
 	async writeConfigJs(cfg: MirrorConfig): Promise<string | undefined> {
-		await mkdir(this.backupDir, { recursive: true });
+		await mkdir(this.backupDir, { recursive: true, mode: 0o700 });
+		// Keep the 10 most recent backups.
+		const old = (await readdir(this.backupDir)).filter((f) => f.startsWith("config-")).sort();
+		for (const f of old.slice(0, Math.max(0, old.length - 9))) await rm(join(this.backupDir, f), { force: true });
 		let backup: string | undefined = join(this.backupDir, `config-${new Date().toISOString().replace(/[:.]/g, "-")}.js`);
 		try {
 			await copyFile(this.configJs, backup);
+			await chmod(backup, 0o600);
 		} catch {
 			backup = undefined;
 		}

@@ -1,0 +1,15 @@
+[Unit]
+Description=RobinMirror control panel
+After=network-online.target robinmirror-mm.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@PREFIX@/app
+ExecStart=@PREFIX@/node/bin/node @PREFIX@/app/bin/robinmirror.ts serve --mode systemd --mm-dir @PREFIX@/MagicMirror --state-dir @STATE@ --host @HOST@ --port @PORT@ @EXTRA_ARGS@
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=default.target

@@ -3,11 +3,8 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { HttpHealthCheck } from "../src/updater/health.ts";
-import { PidfileMirror, SystemdMirror, type MirrorProcess } from "../src/updater/process.ts";
-import { StateStore } from "../src/updater/state.ts";
+import { createRuntime } from "../src/runtime.ts";
 import { isPlan } from "../src/updater/targets.ts";
-import { Updater } from "../src/updater/updater.ts";
 import { serve } from "../src/server/main.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,13 +16,16 @@ Commands:
   serve [--host H] [--port P]   Start the control panel (default localhost:8090)
   update check            List available updates for MagicMirror² core and modules
   update run [--only X]   Apply updates, health-check each one, roll back failures
+  config adopt            Take over an existing config.js: move personal values into the encrypted
+                          store and add RobinMirror's display health check (used by the installer)
   history                 Show recent update results
   pin <target>            Never auto-update a target (e.g. core, MMM-Foo)
   unpin <target>
   mirror start|stop|restart|status   (dev mode) run MagicMirror² in the background
 
 Options:
-  --mode dev|systemd      dev (default when .dev/ exists) uses a pid file; systemd restarts magicmirror.service
+  --mode dev|systemd      dev (default when .dev/ exists) uses a pid file; systemd manages robinmirror-mm.service
+  --require-display       Fail health checks if no display reports in (use with a kiosk display)
   --mm-dir <path>         MagicMirror² folder
   --state-dir <path>      Where RobinMirror keeps update state and backups
   --url <url>             Page used for the health check (default http://localhost:8080/)
@@ -43,38 +43,26 @@ const { values, positionals } = parseArgs({
 		only: { type: "string", multiple: true },
 		host: { type: "string", default: "localhost" },
 		port: { type: "string", default: "8090" },
+		"require-display": { type: "boolean" },
 		help: { type: "boolean", short: "h" }
 	}
 });
 
-const mode = values.mode ?? (existsSync(DEV) ? "dev" : "systemd");
+const mode = (values.mode ?? (existsSync(DEV) ? "dev" : "systemd")) as "dev" | "systemd";
 const mmDir = resolve(values["mm-dir"] ?? (mode === "dev" ? join(DEV, "MagicMirror") : "/opt/robinmirror/MagicMirror"));
 const stateDir = resolve(values["state-dir"] ?? (mode === "dev" ? join(DEV, "state") : "/var/lib/robinmirror"));
-const logFile = mode === "dev" ? join(DEV, "mm.log") : undefined;
 const nodeBin = mode === "dev" && existsSync(join(DEV, "node/bin/node")) ? join(DEV, "node/bin/node") : process.execPath;
-
-const devMirror = new PidfileMirror({ mmDir, pidFile: join(DEV, "mm.pid"), logFile: join(DEV, "mm.log"), nodeBin });
-const mirror: MirrorProcess = mode === "dev" ? devMirror : new SystemdMirror();
-const store = new StateStore(join(stateDir, "updates.json"));
-const health = new HttpHealthCheck({
-	url: values.url!,
-	mirror,
-	logFile,
-	settleMs: Number(values.settle) * 1000,
-	clientReportUrl: new URL("robinmirror/health", values.url!).toString(),
-	requireClient: mode !== "dev",
-	clientTimeoutMs: mode === "dev" ? 20_000 : 60_000
-});
-const updater = new Updater({
+const runtimeOptions = {
+	mode,
+	root: ROOT,
 	mmDir,
 	stateDir,
-	store,
-	mirror,
-	health,
+	mirrorUrl: values.url!,
 	nodeBin,
-	// The dev sandbox runs headless, so it skips Electron.
-	coreNpmFlags: mode === "dev" ? ["--omit=optional"] : []
-});
+	requireDisplay: values["require-display"] ?? false,
+	settleMs: Number(values.settle) * 1000
+};
+const { devMirror, updater, updateState: store } = createRuntime(runtimeOptions);
 
 const [cmd, sub, arg] = positionals;
 
@@ -85,16 +73,7 @@ async function main(): Promise<number> {
 	}
 	switch (cmd) {
 		case "serve": {
-			await serve({
-				root: ROOT,
-				mode: mode as "dev" | "systemd",
-				mmDir,
-				stateDir,
-				host: values.host!,
-				port: Number(values.port),
-				mirrorUrl: values.url!,
-				nodeBin
-			});
+			await serve({ ...runtimeOptions, settleMs: 5000, host: values.host!, port: Number(values.port) });
 			return new Promise<number>(() => {});
 		}
 		case "update": {
@@ -117,6 +96,13 @@ async function main(): Promise<number> {
 			}
 			break;
 		}
+		case "config": {
+			if (sub !== "adopt") break;
+			const { ConfigService } = await import("../src/server/config-service.ts");
+			const cfg = await new ConfigService({ stateDir, mmDir }).adopt();
+			console.log(`Adopted config with ${cfg.modules.length} modules.`);
+			return 0;
+		}
 		case "history": {
 			const s = await store.load();
 			for (const h of s.history.slice(-20)) {
@@ -135,7 +121,7 @@ async function main(): Promise<number> {
 			return 0;
 		}
 		case "mirror": {
-			if (mode !== "dev") {
+			if (!devMirror) {
 				console.error("Use systemctl to control MagicMirror² outside dev mode.");
 				return 1;
 			}

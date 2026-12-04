@@ -1,0 +1,7 @@
+[Unit]
+Description=RobinMirror: update MagicMirror² and modules, with health check and rollback
+
+[Service]
+Type=oneshot
+WorkingDirectory=@PREFIX@/app
+ExecStart=@PREFIX@/node/bin/node @PREFIX@/app/bin/robinmirror.ts update run --mode systemd --mm-dir @PREFIX@/MagicMirror --state-dir @STATE@ @EXTRA_ARGS@
