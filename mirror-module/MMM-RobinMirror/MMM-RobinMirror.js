@@ -3,8 +3,12 @@
  * RobinMirror places it first in config.js so it can see errors from the modules loaded after it. */
 (function () {
 	const errors = [];
+	// Expected while the mirror restarts after a change; not a sign of a broken module.
+	const IGNORE = [/^MagicMirror not reachable/];
 	const add = (msg) => {
-		if (errors.length < 20) errors.push(String(msg).slice(0, 500));
+		msg = String(msg);
+		if (IGNORE.some((re) => re.test(msg))) return;
+		if (errors.length < 20) errors.push(msg.slice(0, 500));
 	};
 	const originalError = Log.error;
 	Log.error = function (...args) {

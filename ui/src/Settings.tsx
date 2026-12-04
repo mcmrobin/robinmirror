@@ -63,10 +63,91 @@ export function SettingsPage() {
 					Save to mirror
 				</button>
 			</section>
-			<section className="card">
-				<h3>Coming next</h3>
-				<p className="muted">People and calendars, API keys, and bank connections, all stored encrypted on this device.</p>
-			</section>
+			<SecretsCard />
 		</div>
+	);
+}
+
+interface SecretInfo {
+	name: string;
+	label?: string;
+	updatedAt: string;
+	inUse: boolean;
+}
+
+function SecretsCard() {
+	const [secrets, setSecrets] = useState<SecretInfo[]>();
+	const [editing, setEditing] = useState<string>();
+	const [value, setValue] = useState("");
+	const [msg, setMsg] = useState<{ kind: "busy" | "ok" | "error"; text: string }>();
+	const load = () => api<{ secrets: SecretInfo[] }>("/secrets").then((r) => setSecrets(r.secrets));
+	useEffect(() => {
+		load();
+	}, []);
+
+	async function replace(name: string) {
+		setMsg({ kind: "busy", text: "Saving and applying to the mirror…" });
+		try {
+			await api(`/secrets/${name}`, { method: "PUT", body: { value } });
+			setMsg({ kind: "ok", text: "Updated." });
+			setEditing(undefined);
+			setValue("");
+			load();
+		} catch (e) {
+			setMsg({ kind: "error", text: (e as ApiError).message });
+		}
+	}
+
+	async function remove(name: string) {
+		if (!confirm("Delete this saved value?")) return;
+		try {
+			await api(`/secrets/${name}`, { method: "DELETE" });
+			load();
+		} catch (e) {
+			setMsg({ kind: "error", text: (e as ApiError).message });
+		}
+	}
+
+	return (
+		<section className="card">
+			<h3>Personal information</h3>
+			<p className="muted">
+				Calendar links, API keys and other private values, encrypted on this mirror. They are never shown again here, never
+				sent to the browser, and never leave the device except to the service they belong to.
+			</p>
+			{msg && <div className={`banner ${msg.kind}`}>{msg.text}</div>}
+			{secrets?.length === 0 && <p className="muted">Nothing saved yet. Calendar links you add on the Layout page show up here.</p>}
+			<ul className="list">
+				{secrets?.map((s) => (
+					<li key={s.name}>
+						<div>
+							<strong>{s.label ?? s.name}</strong> {!s.inUse && <span className="pill">not used</span>}
+							<p className="muted small">
+								Updated {new Date(s.updatedAt).toLocaleString()} · <code>{s.name}</code>
+							</p>
+							{editing === s.name && (
+								<div className="inline">
+									<input type="password" autoFocus placeholder="New value" value={value} onChange={(e) => setValue(e.target.value)} />
+									<button className="primary" disabled={!value || msg?.kind === "busy"} onClick={() => replace(s.name)}>
+										Save
+									</button>
+									<button onClick={() => setEditing(undefined)}>Cancel</button>
+								</div>
+							)}
+						</div>
+						{editing !== s.name && (
+							<div className="actions">
+								<button onClick={() => (setEditing(s.name), setValue(""))}>Replace</button>
+								{!s.inUse && (
+									<button className="danger" onClick={() => remove(s.name)}>
+										Delete
+									</button>
+								)}
+							</div>
+						)}
+					</li>
+				))}
+			</ul>
+		</section>
 	);
 }

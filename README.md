@@ -5,8 +5,8 @@ into an appliance you install once and then manage from a browser. It installs M
 keeps it and its modules up to date on its own, and gives you a control panel for modules,
 layout, calendars, and accounts, so you never edit `config.js` or SSH in to pull and rebuild.
 
-> Status: early development. The updater and control panel work on a development machine;
-> the installer, encrypted settings and finance module are next. The architecture and roadmap are in
+> Status: early development. The updater, control panel and encrypted settings work on a
+> development machine; the installer and finance module are next. The architecture and roadmap are in
 > [docs/design-and-plan.md](docs/design-and-plan.md).
 
 ## What RobinMirror adds on top of MagicMirror²
@@ -84,8 +84,11 @@ flowchart LR
 ```
 
 - Downloads flow one way: from GitHub to your device.
-- Secrets are encrypted at rest in the local store. The mirror gets them at runtime through a
-  file readable only by the mirror's user.
+- Calendar links, API keys and tokens are encrypted at rest (AES-256-GCM) in the local store.
+  `config.js` only holds references like `${SECRET_CALENDAR_1A2B3C}`; the mirror gets the real values
+  at runtime from `config.env`, a file readable only by the mirror's user, and MagicMirror² keeps
+  `SECRET_*` values out of what it sends to the browser.
+- In the control panel, saved values are write-only: you can replace them, but they are never shown again.
 - The control panel listens on your home network only.
 
 ## How updates work

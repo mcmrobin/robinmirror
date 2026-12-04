@@ -72,6 +72,20 @@ export function ModuleEditor(props: { entry: ModuleEntry; onChange: (e: ModuleEn
 	);
 }
 
+const isPlaceholder = (v: unknown) => typeof v === "string" && /^\$\{SECRET_[A-Z0-9_]+\}$/.test(v);
+
+/** A value kept in the encrypted store: shown as locked, and can only be replaced, never read back. */
+function Locked({ onReplace }: { onReplace: () => void }) {
+	return (
+		<div className="locked">
+			<span>🔒 Saved securely on the mirror</span>
+			<button className="link small" onClick={onReplace}>
+				Replace
+			</button>
+		</div>
+	);
+}
+
 function humanize(key: string) {
 	return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
 }
@@ -114,6 +128,8 @@ function Field({ name, hint, def, value, set }: { name: string; hint?: FieldHint
 		input = <input type="number" value={current === null || current === undefined ? "" : String(current)} onChange={(e) => set(e.target.value === "" ? undefined : Number(e.target.value))} />;
 	} else if (kind === "object" || kind === "array") {
 		return <JsonField label={label} hint={hint?.description} value={current} onValid={set} extra={reset} />;
+	} else if (isPlaceholder(current)) {
+		input = <Locked onReplace={() => set("")} />;
 	} else {
 		input = (
 			<input
@@ -181,15 +197,15 @@ function CalendarsField({ label, hint, value, set }: { label: string; hint?: Fie
 		<div className="field">
 			<span className="field-label">{label}</span>
 			{hint?.description && <p className="hint">{hint.description}</p>}
+			<p className="hint">Links are encrypted on the mirror when you save, and never shown again here.</p>
 			{value.map((c, i) => (
 				<div key={i} className="calendar-item">
 					<input placeholder="Name, e.g. Family" value={c.name ?? ""} onChange={(e) => update(i, { name: e.target.value || undefined })} />
-					<input
-						placeholder="iCal link (https://… .ics)"
-						value={c.url ?? ""}
-						onChange={(e) => update(i, { url: e.target.value })}
-						type={String(c.url ?? "").startsWith("${") ? "text" : "url"}
-					/>
+					{isPlaceholder(c.url) ? (
+						<Locked onReplace={() => update(i, { url: "" })} />
+					) : (
+						<input placeholder="iCal link (https://… .ics)" value={c.url ?? ""} onChange={(e) => update(i, { url: e.target.value })} type="url" />
+					)}
 					<div className="calendar-row">
 						<input placeholder="Icon, e.g. cake-candles" value={c.symbol ?? ""} onChange={(e) => update(i, { symbol: e.target.value || undefined })} />
 						<input type="color" value={c.color ?? "#ffffff"} onChange={(e) => update(i, { color: e.target.value })} aria-label="Color" />

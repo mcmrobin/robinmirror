@@ -46,7 +46,7 @@ MagicMirror modules (starting with the finance module).
 │  robinmirror (Node service, systemd)                               │
 │   ├─ Web UI: modules, layout editor, settings, accounts, updates   │
 │   ├─ API + SQLite state store (layout, module settings, history)   │
-│   ├─ Secret vault (encrypted; key readable only by the service)    │
+│   ├─ Secret vault (AES-256-GCM; key readable only by the service)  │
 │   ├─ Config generator → MagicMirror config.js + config.env          │
 │   ├─ Updater (core + modules, health check, rollback)              │
 │   └─ Connectors: SimpleFIN / Plaid sync, rules, rollups            │
@@ -80,8 +80,10 @@ MagicMirror modules (starting with the finance module).
   limit: the mirror needs the real values at runtime, so anyone with root on the
   device can read them. Encryption protects backups, exports and the database
   file, not a compromised device.
-- **Import**: a first-run wizard reads your existing `config.js` and turns it
-  into control-panel state, so nothing has to be re-entered.
+- **Import**: on first run the panel reads the existing `config.js` (and any
+  `SECRET_*` values in `config.env`), turns it into control-panel state, and
+  moves calendar links and API keys into the vault, so nothing has to be
+  re-entered and nothing personal stays in plain text in `config.js`.
 
 ### 3.3 Control panel UI
 
@@ -197,9 +199,11 @@ Phases 2 to 6 end the manual pull/rebuild/relaunch routine; phase 7 is the new f
 
 - **Language**: TypeScript on Node 22/24 (same runtime MagicMirror needs, so
   nothing extra on the Pi).
-- **Server**: Fastify, SQLite via better-sqlite3, libsodium for the vault.
+- **Server**: Fastify; JSON state files written atomically (SQLite later for finance data);
+  AES-256-GCM from Node's built-in crypto for the vault, so there are no native add-ons to build on the Pi.
 - **UI**: React + Vite, built to static files served by the service;
-  dnd-kit for the layout editor; react-jsonschema-form for settings.
+  dnd-kit for the layout editor; settings forms generated from each module's own
+  `defaults` (read in a sandboxed Node process) plus curated hints for built-in modules.
 - **Tests**: Vitest for units; Playwright against a MagicMirror instance in
   `serverOnly` mode for the layout and health-check flows; a Pi-like VM or
   container in CI for the install script.

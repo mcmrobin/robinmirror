@@ -133,8 +133,10 @@ export function LayoutPage() {
 		if (!draft) return;
 		setStatus({ kind: "busy", text: "Applying to the mirror… it restarts and is checked, which takes about half a minute." });
 		try {
-			await api("/config", { method: "PUT", body: { config: draft } });
-			setSaved(draft);
+			const r = await api<{ config: MirrorConfig; notes?: string[] }>("/config", { method: "PUT", body: { config: draft } });
+			// The server swaps personal values for references to the encrypted store.
+			setSaved(r.config);
+			setEntries(new Map(r.config.modules.map((m) => [m.uid, m])));
 			setStatus({ kind: "ok", text: "Saved. The mirror is showing the new layout." });
 		} catch (e) {
 			const err = e as ApiError;
