@@ -4,6 +4,8 @@ import type { MirrorProcess } from "./process.ts";
 export interface HealthResult {
 	ok: boolean;
 	problems: string[];
+	/** Things worth showing that don't fail the check, e.g. "no display connected". */
+	notes?: string[];
 }
 
 export interface HealthCheck {
@@ -20,6 +22,16 @@ export interface HttpHealthOptions {
 	startTimeoutMs?: number;
 	/** How long the mirror must stay up after it first answers. */
 	settleMs?: number;
+	/** MMM-RobinMirror's report endpoint. When set, the check waits for a display to report page errors. */
+	clientReportUrl?: string;
+	/** Fail when no display reports (production, where the kiosk browser always reloads). Default false. */
+	requireClient?: boolean;
+	clientTimeoutMs?: number;
+}
+
+interface ClientReport {
+	serverStartedAt: number;
+	report: null | { receivedAt: number; errors: string[]; modules: string[] };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -29,14 +41,16 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * and no errors appear in the log since the restart.
  */
 export class HttpHealthCheck implements HealthCheck {
-	readonly opts: Required<Omit<HttpHealthOptions, "logFile">> & { logFile?: string };
+	readonly opts: HttpHealthOptions & { startTimeoutMs: number; settleMs: number; clientTimeoutMs: number };
 	private logOffset = 0;
+	private markedAt = 0;
 
 	constructor(opts: HttpHealthOptions) {
-		this.opts = { startTimeoutMs: 90_000, settleMs: 10_000, ...opts };
+		this.opts = { startTimeoutMs: 90_000, settleMs: 10_000, clientTimeoutMs: 45_000, ...opts };
 	}
 
 	async mark() {
+		this.markedAt = Date.now();
 		if (!this.opts.logFile) return;
 		try {
 			this.logOffset = (await stat(this.opts.logFile)).size;
@@ -87,7 +101,30 @@ export class HttpHealthCheck implements HealthCheck {
 			if (!(await this.opts.mirror.isRunning())) problems.push("MagicMirror² stopped after starting");
 			else if (!(await this.answers())) problems.push("MagicMirror² stopped answering after starting");
 		}
+		const notes: string[] = [];
+		if (up && this.opts.clientReportUrl) {
+			const report = await this.waitForClient();
+			if (report) problems.push(...report.errors.map((e) => `display: ${e}`));
+			else if (this.opts.requireClient) problems.push("No display reported in after the restart");
+			else notes.push("No display was open, so the on-screen page wasn't checked");
+		}
 		problems.push(...(await this.newLogErrors()).map((l) => `log: ${l.trim()}`));
-		return { ok: problems.length === 0, problems };
+		return { ok: problems.length === 0, problems, notes };
+	}
+
+	/** Wait for MMM-RobinMirror to report from a page loaded after mark(). */
+	private async waitForClient() {
+		const deadline = Date.now() + this.opts.clientTimeoutMs;
+		while (Date.now() < deadline) {
+			try {
+				const res = await fetch(this.opts.clientReportUrl!, { signal: AbortSignal.timeout(5000) });
+				if (res.ok) {
+					const body = (await res.json()) as ClientReport;
+					if (body.report && body.report.receivedAt >= this.markedAt) return body.report;
+				}
+			} catch {}
+			await sleep(1000);
+		}
+		return undefined;
 	}
 }

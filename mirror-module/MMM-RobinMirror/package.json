@@ -1,0 +1,7 @@
+{
+  "name": "mmm-robinmirror",
+  "version": "0.1.0",
+  "description": "Reports display health to RobinMirror. Installed and managed by RobinMirror.",
+  "license": "MIT",
+  "private": true
+}

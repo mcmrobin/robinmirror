@@ -30,7 +30,10 @@ if [[ ! -d "$MM_DIR/.git" ]]; then
 	( cd "$MM_DIR" && npm ci --omit=dev --omit=optional --no-audit --no-fund )
 fi
 
-cp "$ROOT/dev/config.js" "$MM_DIR/config/config.js"
+# Sample config only on first setup; after that the control panel owns config.js.
+[[ -f "$MM_DIR/config/config.js" ]] || cp "$ROOT/dev/config.js" "$MM_DIR/config/config.js"
+# RobinMirror's display-health reporter (linked, so edits in the repo apply immediately).
+ln -sfn "$ROOT/mirror-module/MMM-RobinMirror" "$MM_DIR/modules/MMM-RobinMirror"
 [[ -f "$MM_DIR/config/config.env" ]] || cp "$ROOT/dev/config.env.example" "$MM_DIR/config/config.env"
 chmod 600 "$MM_DIR/config/config.env"
 [[ -f "$MM_DIR/config/custom.css" ]] || : > "$MM_DIR/config/custom.css"

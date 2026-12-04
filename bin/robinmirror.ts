@@ -8,6 +8,7 @@ import { PidfileMirror, SystemdMirror, type MirrorProcess } from "../src/updater
 import { StateStore } from "../src/updater/state.ts";
 import { isPlan } from "../src/updater/targets.ts";
 import { Updater } from "../src/updater/updater.ts";
+import { serve } from "../src/server/main.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEV = join(ROOT, ".dev");
@@ -15,6 +16,7 @@ const DEV = join(ROOT, ".dev");
 const usage = `Usage: robinmirror <command> [options]
 
 Commands:
+  serve [--host H] [--port P]   Start the control panel (default localhost:8090)
   update check            List available updates for MagicMirror² core and modules
   update run [--only X]   Apply updates, health-check each one, roll back failures
   history                 Show recent update results
@@ -39,6 +41,8 @@ const { values, positionals } = parseArgs({
 		url: { type: "string", default: "http://localhost:8080/" },
 		settle: { type: "string", default: "10" },
 		only: { type: "string", multiple: true },
+		host: { type: "string", default: "localhost" },
+		port: { type: "string", default: "8090" },
 		help: { type: "boolean", short: "h" }
 	}
 });
@@ -52,7 +56,15 @@ const nodeBin = mode === "dev" && existsSync(join(DEV, "node/bin/node")) ? join(
 const devMirror = new PidfileMirror({ mmDir, pidFile: join(DEV, "mm.pid"), logFile: join(DEV, "mm.log"), nodeBin });
 const mirror: MirrorProcess = mode === "dev" ? devMirror : new SystemdMirror();
 const store = new StateStore(join(stateDir, "updates.json"));
-const health = new HttpHealthCheck({ url: values.url!, mirror, logFile, settleMs: Number(values.settle) * 1000 });
+const health = new HttpHealthCheck({
+	url: values.url!,
+	mirror,
+	logFile,
+	settleMs: Number(values.settle) * 1000,
+	clientReportUrl: new URL("robinmirror/health", values.url!).toString(),
+	requireClient: mode !== "dev",
+	clientTimeoutMs: mode === "dev" ? 20_000 : 60_000
+});
 const updater = new Updater({
 	mmDir,
 	stateDir,
@@ -72,6 +84,19 @@ async function main(): Promise<number> {
 		return cmd ? 0 : 1;
 	}
 	switch (cmd) {
+		case "serve": {
+			await serve({
+				root: ROOT,
+				mode: mode as "dev" | "systemd",
+				mmDir,
+				stateDir,
+				host: values.host!,
+				port: Number(values.port),
+				mirrorUrl: values.url!,
+				nodeBin
+			});
+			return new Promise<number>(() => {});
+		}
 		case "update": {
 			if (sub === "check") {
 				const plans = await updater.check(values.only);
