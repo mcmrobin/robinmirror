@@ -200,7 +200,15 @@ done
 
 cat > /usr/local/bin/robinmirror <<EOF
 #!/bin/sh
-# RobinMirror command line (installed by install.sh)
+# RobinMirror command line (installed by install.sh). Always runs as the mirror's account,
+# so files it touches keep the right owner even when started with sudo.
+if [ "\$(id -u)" -eq 0 ]; then
+	exec runuser -u "$MIRROR_USER" -- env HOME="$MIRROR_HOME" XDG_RUNTIME_DIR="/run/user/$MIRROR_UID" "\$0" "\$@"
+fi
+if [ "\$(id -un)" != "$MIRROR_USER" ]; then
+	echo "Run robinmirror as $MIRROR_USER (or with sudo)." >&2
+	exit 1
+fi
 exec "$PREFIX/node/bin/node" "$PREFIX/app/bin/robinmirror.ts" "\$@" --mode systemd --mm-dir "$MM" --state-dir "$STATE" $EXTRA_ARGS
 EOF
 chmod 755 /usr/local/bin/robinmirror

@@ -58,7 +58,16 @@ in_box curl -sf http://localhost:8080/ >/dev/null && pass "mirror page answers o
 in_box curl -sf http://localhost:8090/ | grep -q '<div id="root">' && pass "control panel UI is served on :8090" || fail "control panel UI missing"
 in_box curl -sf http://localhost:8090/api/auth/session | grep -q '"setUp":false' && pass "control panel asks for a password on first visit" || fail "unexpected auth state"
 in_box curl -s -o /dev/null -w '%{http_code}' http://localhost:8090/api/config | grep -q 401 && pass "API refuses requests before sign-in" || fail "API is open without sign-in"
-in_box robinmirror update check && pass "robinmirror update check runs" || fail "update check failed"
+if CHECK="$(in_box robinmirror update check 2>&1)" && ! grep -q "could not check" <<<"$CHECK"; then
+	pass "robinmirror update check works when started as root"
+else
+	fail "update check as root: $CHECK"
+fi
+if CHECK="$(in_box runuser -u mirror -- robinmirror update check 2>&1)" && ! grep -q "could not check" <<<"$CHECK"; then
+	pass "robinmirror update check works as the mirror user"
+else
+	fail "update check as the mirror user: $CHECK"
+fi
 in_box stat -c '%a %U' /var/lib/robinmirror | grep -q '^700 mirror' && pass "settings folder is private to the mirror user" || fail "settings folder permissions"
 in_box bash -c 'test -L /opt/robinmirror/MagicMirror/modules/MMM-RobinMirror' && pass "display health module installed" || fail "display health module missing"
 
