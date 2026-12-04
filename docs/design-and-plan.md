@@ -171,20 +171,24 @@ MagicMirror modules (starting with the finance module).
 
 ## 5. Phased plan
 
-Each phase ends with something working on the Pi. I ask before anything is
-installed or changed on the live Pi.
+Everything is built and tested on a development machine first (an x86-64 Ubuntu
+laptop here), with MagicMirror² running in `serverOnly` mode and viewed in a
+browser, sample calendars, and fake bank data. The real Pi is only touched once
+the local phases work, and only with the owner's OK.
 
-| Phase | What you get | Touches the Pi? |
+| Phase | What you get | Where |
 |---|---|---|
-| 0. Plan | This document, repo set up | No |
-| 1. Inventory | Read-only look at the Pi: OS, Node, MagicMirror version, modules, current config, how it is launched. Back up `config.js` and the module list to a private folder outside this public repo. | Read-only |
-| 2. Service + updater | systemd units, update engine with health check and rollback, nightly timer, CLI to run an update by hand. Ends your manual pull/rebuild/relaunch. | Yes, after your OK |
-| 3. Control panel MVP | Login, import existing config, modules page, add/remove modules, layout drag-and-drop, settings forms for your current modules, updates page. | Yes, after your OK |
-| 4. Accounts and secrets | Encrypted vault, people and calendars page, weather keys, config.env generation. | Yes |
-| 5. Finance | SimpleFIN connector (Plaid optional), payee rules, MMM-HomeFinance with utility and category trends, privacy mode. | Yes |
-| 6. Package and publish | Install script, `.deb` + apt repo via CI, docs, module published. | No (CI) |
+| 0. Plan | This document, repo set up | Repo |
+| 1. Local dev environment | Node runtime, MagicMirror² at a pinned release running in a browser window, sample config with demo calendars, a script to reset it to a clean state | Laptop |
+| 2. Updater | Update engine for core and modules with snapshot, health check and automatic rollback; CLI to run it by hand; tests that simulate a broken module update and prove the rollback | Laptop |
+| 3. Control panel MVP | Login, import an existing `config.js`, modules page, add/remove modules, layout drag-and-drop, settings forms, updates page | Laptop |
+| 4. Accounts and secrets | Encrypted local store, people and calendars page, weather keys, `config.env` generation | Laptop |
+| 5. Installer + services | Install script and systemd units, tested in a clean Debian container (arm64 and amd64) before any real hardware | Laptop (containers) |
+| 6. Pi rollout | Read-only inventory of the Pi, private backup of its current config, then install RobinMirror and import the existing setup | Pi, with OK at each step |
+| 7. Finance | SimpleFIN connector (Plaid optional), payee rules, MMM-HomeFinance with utility and category trends, privacy mode; tested with fake data before real accounts | Laptop, then Pi |
+| 8. Package and publish | `.deb` + apt repo via CI, docs, module published | CI |
 
-Phases 2 and 3 deliver most of the day-to-day relief; phase 5 is the new feature.
+Phases 2 to 6 end the manual pull/rebuild/relaunch routine; phase 7 is the new feature.
 
 ## 6. Tech choices
 

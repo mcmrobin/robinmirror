@@ -26,3 +26,6 @@ pi-backup/
 .vscode/
 .idea/
 .DS_Store
+
+# Local development sandbox (MagicMirror² install, runtime data)
+.dev/
