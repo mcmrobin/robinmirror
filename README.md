@@ -125,6 +125,21 @@ scripts/dev/setup.sh      # add --reset to start from a clean MagicMirror² inst
 scripts/dev/start.sh      # then open http://localhost:8080
 ```
 
+The updater works today from the command line (`npm install` once for its dependencies):
+
+```bash
+bin/robinmirror.ts mirror start     # run the sandbox mirror in the background
+bin/robinmirror.ts update check     # what would change
+bin/robinmirror.ts update run       # update, health-check, roll back anything that breaks
+bin/robinmirror.ts history
+bin/robinmirror.ts pin MMM-Something
+npm test                            # end-to-end test: a broken module update gets rolled back
+```
+
+Known gap: the health check watches the server (page answers, process stays up, no errors in the
+log). A module whose browser-side code breaks without logging a server error is not caught yet;
+a small in-page health reporter is planned with the control panel.
+
 ## Built on MagicMirror²
 
 RobinMirror would not exist without **MagicMirror²**, created by

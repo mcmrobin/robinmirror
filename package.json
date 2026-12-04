@@ -1,0 +1,26 @@
+{
+  "name": "robinmirror",
+  "version": "0.1.0",
+  "description": "Install, auto-update and configure a MagicMirror² smart mirror from a web control panel.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.22.2 <23 || >=24"
+  },
+  "bin": {
+    "robinmirror": "./bin/robinmirror.ts"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "semver": "^7.7.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/semver": "^7.7.1",
+    "typescript": "^5.9.3"
+  }
+}
