@@ -5,7 +5,9 @@ into an appliance you install once and then manage from a browser. It installs M
 keeps it and its modules up to date on its own, and gives you a control panel for modules,
 layout, calendars, and accounts, so you never edit `config.js` or SSH in to pull and rebuild.
 
-> Status: planning. The architecture and roadmap are in [docs/design-and-plan.md](docs/design-and-plan.md).
+> Status: early development. The updater and control panel work on a development machine;
+> the installer, encrypted settings and finance module are next. The architecture and roadmap are in
+> [docs/design-and-plan.md](docs/design-and-plan.md).
 
 ## What RobinMirror adds on top of MagicMirror²
 
@@ -125,7 +127,14 @@ scripts/dev/setup.sh      # add --reset to start from a clean MagicMirror² inst
 scripts/dev/start.sh      # then open http://localhost:8080
 ```
 
-The updater works today from the command line (`npm install` once for its dependencies):
+Then run the control panel (`npm install` once first):
+
+```bash
+npm run build:ui
+bin/robinmirror.ts serve            # open http://localhost:8090 and choose a password
+```
+
+The updater also works from the command line:
 
 ```bash
 bin/robinmirror.ts mirror start     # run the sandbox mirror in the background
@@ -136,9 +145,9 @@ bin/robinmirror.ts pin MMM-Something
 npm test                            # end-to-end test: a broken module update gets rolled back
 ```
 
-Known gap: the health check watches the server (page answers, process stays up, no errors in the
-log). A module whose browser-side code breaks without logging a server error is not caught yet;
-a small in-page health reporter is planned with the control panel.
+Health checks look at both sides of the mirror: the server (page answers, process stays up, no
+errors in its log) and the display, through a tiny invisible module, `MMM-RobinMirror`, that reports
+page errors back. A settings change or update that breaks either one is undone automatically.
 
 ## Built on MagicMirror²
 

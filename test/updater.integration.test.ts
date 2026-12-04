@@ -62,8 +62,8 @@ describe("updater against a real MagicMirror²", { skip: !existsSync(SANDBOX) &&
 		await writeFile(
 			join(mm, "config/config.js"),
 			config
-				.replace("port: 8080", `port: ${PORT}`)
-				.replace("modules: [", `modules: [\n\t\t{ module: "${MOD}", position: "middle_center" },`)
+				.replace(/("?port"?):\s*8080/, `$1: ${PORT}`)
+				.replace(/("?modules"?):\s*\[/, `$1: [\n\t\t{ module: "${MOD}", position: "middle_center" },`)
 		);
 
 		mirror = new PidfileMirror({ mmDir: mm, pidFile: join(tmp, "mm.pid"), logFile: join(tmp, "mm.log"), nodeBin: NODE });
@@ -79,7 +79,7 @@ describe("updater against a real MagicMirror²", { skip: !existsSync(SANDBOX) &&
 
 	after(async () => {
 		await mirror?.stop();
-		if (tmp) await rm(tmp, { recursive: true, force: true });
+		if (tmp && !process.env.KEEP_TMP) await rm(tmp, { recursive: true, force: true });
 	});
 
 	it("reports nothing to do when the module is current", async () => {

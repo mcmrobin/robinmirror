@@ -116,7 +116,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 			const h = await deps.health.check();
 			if (h.ok) {
 				await configs.saveState(cfg);
-				return { ok: true };
+				return { ok: true, notes: h.notes ?? [] };
 			}
 			if (backup) await configs.restoreConfigJs(backup);
 			else await configs.writeConfigJs(previous);

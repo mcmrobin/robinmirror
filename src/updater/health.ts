@@ -120,7 +120,8 @@ export class HttpHealthCheck implements HealthCheck {
 				const res = await fetch(this.opts.clientReportUrl!, { signal: AbortSignal.timeout(5000) });
 				if (res.ok) {
 					const body = (await res.json()) as ClientReport;
-					if (body.report && body.report.receivedAt >= this.markedAt) return body.report;
+					// Only trust a report from a page loaded after this restart.
+					if (body.serverStartedAt >= this.markedAt && body.report && body.report.receivedAt >= body.serverStartedAt) return body.report;
 				}
 			} catch {}
 			await sleep(1000);
