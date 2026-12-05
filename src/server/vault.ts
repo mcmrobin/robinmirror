@@ -28,6 +28,7 @@ interface VaultFile {
 export interface SecretInfo {
 	name: string;
 	label?: string;
+	scope?: string;
 	updatedAt: string;
 }
 
@@ -76,7 +77,7 @@ export class Vault {
 	async list(): Promise<SecretInfo[]> {
 		const v = await this.read();
 		return Object.entries(v.entries)
-			.map(([name, e]) => ({ name, label: e.label, updatedAt: e.updatedAt }))
+			.map(([name, e]) => ({ name, label: e.label, scope: e.scope, updatedAt: e.updatedAt }))
 			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 

@@ -153,7 +153,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 	app.get("/api/secrets", async () => {
 		const cfg = await loadConfig();
 		const used = referencedSecrets(cfg);
-		return { secrets: (await vault.list()).map((s) => ({ ...s, inUse: used.has(s.name) })) };
+		// Google sign-ins, calendar feeds and the backup key are managed on their own pages, so they always count as in use.
+		const managed = new Set(["google", "google-feed", "backup"]);
+		return { secrets: (await vault.list()).map((s) => ({ ...s, inUse: used.has(s.name) || managed.has(s.scope ?? "") })) };
 	});
 
 	/** Replace a saved value. The value is write-only: it is never sent back to the browser. */

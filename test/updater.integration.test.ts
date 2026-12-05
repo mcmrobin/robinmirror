@@ -20,7 +20,8 @@ import { Updater } from "../src/updater/updater.ts";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SANDBOX = join(ROOT, ".dev/MagicMirror");
 const NODE = join(ROOT, ".dev/node/bin/node");
-const PORT = 18_080;
+// Override with RM_TEST_PORT if this port is taken on your machine.
+const PORT = Number(process.env.RM_TEST_PORT ?? 28_080);
 const MOD = "MMM-RmTest";
 
 const sh = (cwd: string, cmd: string, ...args: string[]) =>
