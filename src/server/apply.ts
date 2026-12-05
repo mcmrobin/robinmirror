@@ -74,3 +74,22 @@ export async function runImport(
 }
 
 export type { ImportPreview };
+
+/** Put a backup back: modules, sign-ins and styles first, then the layout with a health check. */
+export async function runRestore(
+	d: MirrorDeps & { backups: import("./backup.ts").Backups },
+	bundle: import("./backup.ts").BackupBundle,
+	log: (s: string) => void = () => {}
+): Promise<ImportResult> {
+	const notes = await d.backups.restoreParts(bundle, log);
+	const cfg = bundle.mirror;
+	const problems = validateConfig(cfg);
+	if (problems.length) return { ok: false, error: "The backed-up layout can't be used here", problems };
+	await extractSecrets(cfg, d.svc.vault);
+	log("Restarting the mirror and checking it");
+	const r = await applyToMirror(d, cfg);
+	if (!r.ok) return { ok: false, error: "The mirror didn't start with the backed-up layout, so the previous layout was kept", problems: r.problems };
+	await d.svc.commit(cfg);
+	log("Done");
+	return { ok: true, notes: [...notes, ...r.notes], config: cfg };
+}

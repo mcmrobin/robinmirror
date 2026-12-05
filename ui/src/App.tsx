@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "./api.ts";
+import { Welcome } from "./Backup.tsx";
 import { CalendarsPage } from "./Calendars.tsx";
 import { LayoutPage } from "./Layout.tsx";
 import { ModulesPage } from "./Modules.tsx";
@@ -19,7 +20,12 @@ export function App() {
 	const [session, setSession] = useState<{ setUp: boolean; signedIn: boolean }>();
 	const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || "layout");
 
-	const refresh = () => api<{ setUp: boolean; signedIn: boolean }>("/auth/session").then(setSession);
+	const [welcomeDone, setWelcomeDone] = useState<boolean>();
+	const refresh = () =>
+		api<{ setUp: boolean; signedIn: boolean }>("/auth/session").then(async (s) => {
+			if (s.signedIn) setWelcomeDone((await api<{ done: boolean }>("/welcome")).done);
+			setSession(s);
+		});
 	useEffect(() => {
 		refresh();
 	}, []);
@@ -29,6 +35,14 @@ export function App() {
 
 	if (!session) return <div className="center muted">Loading…</div>;
 	if (!session.signedIn) return <SignIn firstRun={!session.setUp} onDone={refresh} />;
+	if (welcomeDone === false)
+		return (
+			<div className="app">
+				<main>
+					<Welcome onDone={() => setWelcomeDone(true)} />
+				</main>
+			</div>
+		);
 
 	return (
 		<div className="app">
@@ -85,7 +99,9 @@ function SignIn({ firstRun, onDone }: { firstRun: boolean; onDone: () => void })
 				<span className="logo" aria-hidden>◐</span> RobinMirror
 			</h1>
 			<p className="muted">
-				{firstRun ? "Choose a password for this mirror's control panel." : "Sign in to manage your mirror."}
+				{firstRun
+					? "Choose a password for this mirror's control panel. It also locks your backups, so if you're setting up a mirror again, use the same password as before."
+					: "Sign in to manage your mirror."}
 			</p>
 			<label>
 				Password

@@ -120,7 +120,14 @@ export class Vault {
 		await this.write(v);
 	}
 
-	/** Decrypt everything. Only used to write MagicMirror²'s config.env. */
+	/** Every entry with its value, for an encrypted backup. */
+	async dump(): Promise<{ name: string; value: string; label?: string; scope?: string }[]> {
+		const v = await this.read();
+		const values = await this.reveal();
+		return Object.entries(v.entries).map(([name, e]) => ({ name, value: values[name], label: e.label, scope: e.scope }));
+	}
+
+	/** Decrypt everything. Used to write MagicMirror²'s config.env and for backups. */
 	async reveal(): Promise<Record<string, string>> {
 		const v = await this.read();
 		if (Object.keys(v.entries).length === 0) return {};

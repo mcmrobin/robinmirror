@@ -261,25 +261,42 @@ export class Importer {
 	async copyModule(p: Pending, name: string, log: (s: string) => void = () => {}): Promise<{ notes: string[] }> {
 		const m = p.inventory.modules.find((x) => x.name === name);
 		if (!m || !SAFE_NAME.test(name)) throw new Error(`${name} isn't on the other mirror`);
+		return this.installModule(name, m, (dir) => this.copyFiles(p, name, dir), m.localFiles, log);
+	}
+
+	/**
+	 * Install a module: clone its repository at a commit (when it has an https remote), lay files over
+	 * it with `overlay` (local changes, sign-in files), install its dependencies, and swap it in.
+	 * The module's previous copy here, if any, stays in place if anything fails.
+	 */
+	async installModule(
+		name: string,
+		spec: { url?: string; branch?: string; commit?: string },
+		overlay: (dir: string) => Promise<void>,
+		privateFiles: string[],
+		log: (s: string) => void = () => {}
+	): Promise<{ notes: string[] }> {
+		if (!SAFE_NAME.test(name) || name === HEALTH_MODULE) throw new Error(`${name} can't be installed this way`);
 		const modules = join(this.mmDir, "modules");
 		const target = join(modules, name);
 		const staging = join(modules, `.import-${name}`);
 		const notes: string[] = [];
+		await mkdir(modules, { recursive: true });
 		await rm(staging, { recursive: true, force: true });
 		try {
-			if (m.url && /^https:\/\//.test(m.url) && m.commit) {
-				log(`${name}: getting ${m.url}`);
-				await run("git", ["clone", "--quiet", m.url, staging], { env: { GIT_TERMINAL_PROMPT: "0" }, timeoutMs: 5 * 60_000 });
-				const ok = await run("git", ["-c", "advice.detachedHead=false", "checkout", "--quiet", m.commit], { cwd: staging, allowFail: true });
-				if (ok.code !== 0) notes.push(`${name}: the exact version from the other mirror isn't published, so its files were copied over the latest version.`);
-				else if (m.branch && m.branch !== "HEAD") await run("git", ["checkout", "--quiet", "-B", m.branch, m.commit], { cwd: staging });
+			if (spec.url && /^https:\/\//.test(spec.url) && spec.commit) {
+				log(`${name}: getting ${spec.url}`);
+				await run("git", ["clone", "--quiet", spec.url, staging], { env: { GIT_TERMINAL_PROMPT: "0" }, timeoutMs: 5 * 60_000 });
+				const ok = await run("git", ["-c", "advice.detachedHead=false", "checkout", "--quiet", spec.commit], { cwd: staging, allowFail: true });
+				if (ok.code !== 0) notes.push(`${name}: the exact version isn't published any more, so the latest version was used.`);
+				else if (spec.branch && spec.branch !== "HEAD") await run("git", ["checkout", "--quiet", "-B", spec.branch, spec.commit], { cwd: staging });
 			} else {
 				await mkdir(staging, { recursive: true });
 			}
 			log(`${name}: copying its files`);
-			await this.copyFiles(p, name, staging);
-			// Files that only exist on the source are usually sign-ins and keys: keep them to this account.
-			for (const f of m.localFiles) {
+			await overlay(staging);
+			// Files that aren't part of the module's code are usually sign-ins and keys: keep them to this account.
+			for (const f of privateFiles) {
 				const file = join(staging, f);
 				if ((await stat(file).catch(() => undefined))?.isFile()) await chmod(file, 0o600);
 			}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, type MirrorConfig } from "./api.ts";
 import { ImportCard } from "./Import.tsx";
+import { BackupCard } from "./Backup.tsx";
 
 const FIELDS: { key: string; label: string; options?: (string | number)[]; help?: string }[] = [
 	{ key: "language", label: "Language", help: "Two-letter code, e.g. en, es, de" },
@@ -67,6 +68,7 @@ export function SettingsPage() {
 				</button>
 			</section>
 			<SecretsCard key={cfg.modules.length + JSON.stringify(cfg.settings)} />
+			<BackupCard />
 			<ImportCard onImported={load} />
 		</div>
 	);

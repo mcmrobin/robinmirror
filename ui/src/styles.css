@@ -169,3 +169,6 @@ code { font-size: 0.8rem; color: var(--muted); }
 .cal-list label { margin: 0; }
 .swatch { width: 0.8em; height: 0.8em; border-radius: 3px; display: inline-block; }
 .steps { padding-left: 1.3em; display: grid; gap: 0.5em; margin-bottom: 1em; }
+
+.welcome { max-width: 760px; margin: 2em auto; }
+.welcome .steps li.done { color: var(--ok); }

@@ -13,7 +13,14 @@ const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 const API = "https://www.googleapis.com/calendar/v3";
-const SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.readonly"];
+const SCOPES = {
+	calendar: ["openid", "email", "https://www.googleapis.com/auth/calendar.readonly"],
+	// Only files RobinMirror itself creates: it can't see anything else in the Drive.
+	drive: ["openid", "email", "https://www.googleapis.com/auth/drive.file"]
+};
+export type SignInPurpose = keyof typeof SCOPES;
+/** The Drive sign-in is kept like an account with this id. */
+export const DRIVE_ACCOUNT = "drive";
 const CLIENT_SECRET = "SECRET_GOOGLE_CLIENT_SECRET";
 const PENDING_TTL_MS = 15 * 60_000;
 const FEED_CACHE_MS = 5 * 60_000;
@@ -37,9 +44,16 @@ export interface GoogleAccount {
 	calendars: GoogleCalendar[];
 }
 
+export interface DriveConnection {
+	email: string;
+	connectedAt: string;
+	needsReconnect?: boolean;
+}
+
 interface GoogleState {
 	clientId?: string;
 	accounts: GoogleAccount[];
+	drive?: DriveConnection;
 }
 
 interface Pending {
@@ -47,6 +61,7 @@ interface Pending {
 	redirectUri: string;
 	expires: number;
 	reconnect?: string;
+	purpose: SignInPurpose;
 }
 
 export class GoogleError extends Error {
@@ -89,7 +104,7 @@ export class GoogleCalendars {
 
 	async status() {
 		const s = await this.load();
-		return { clientConfigured: !!s.clientId && (await this.vault.has(CLIENT_SECRET)), clientId: s.clientId, accounts: s.accounts };
+		return { clientConfigured: !!s.clientId && (await this.vault.has(CLIENT_SECRET)), clientId: s.clientId, accounts: s.accounts, drive: s.drive };
 	}
 
 	async setClient(clientId: string, clientSecret: string) {
@@ -111,20 +126,20 @@ export class GoogleCalendars {
 	}
 
 	/** Start a sign-in. The redirect goes to this device's loopback address, as Google requires for desktop clients. */
-	async startSignIn(panelPort: number, reconnect?: string): Promise<string> {
+	async startSignIn(panelPort: number, reconnect?: string, purpose: SignInPurpose = "calendar"): Promise<string> {
 		const { clientId } = await this.client();
 		const state = b64url(randomBytes(24));
 		const verifier = b64url(randomBytes(48));
 		const redirectUri = `http://127.0.0.1:${panelPort}/oauth/google/callback`;
 		const now = Date.now();
 		for (const [k, p] of this.pending) if (p.expires < now) this.pending.delete(k);
-		this.pending.set(state, { verifier, redirectUri, expires: now + PENDING_TTL_MS, reconnect });
+		this.pending.set(state, { verifier, redirectUri, expires: now + PENDING_TTL_MS, reconnect, purpose });
 		const url = new URL(AUTH_URL);
 		url.search = new URLSearchParams({
 			client_id: clientId,
 			redirect_uri: redirectUri,
 			response_type: "code",
-			scope: SCOPES.join(" "),
+			scope: SCOPES[purpose].join(" "),
 			access_type: "offline",
 			prompt: "consent select_account",
 			include_granted_scopes: "true",
@@ -163,6 +178,14 @@ export class GoogleCalendars {
 		const claims = tok.id_token ? JSON.parse(Buffer.from(tok.id_token.split(".")[1], "base64url").toString("utf8")) : {};
 		const email: string = claims.email ?? "unknown";
 		const sub: string = claims.sub ?? b64url(randomBytes(6));
+		if (p.purpose === "drive") {
+			await this.vault.set(refreshName(DRIVE_ACCOUNT), tok.refresh_token, `Google Drive backups: ${email}`, "google");
+			this.accessTokens.set(DRIVE_ACCOUNT, { token: tok.access_token, expires: Date.now() + (tok.expires_in - 60) * 1000 });
+			const s = await this.load();
+			s.drive = { email, connectedAt: new Date().toISOString() };
+			await this.save(s);
+			return { id: DRIVE_ACCOUNT, email, connectedAt: s.drive.connectedAt, calendars: [] };
+		}
 		const id = createHash("sha256").update(sub).digest("hex").slice(0, 10);
 
 		await this.vault.set(refreshName(id), tok.refresh_token, `Google sign-in: ${email}`, "google");
@@ -216,7 +239,7 @@ export class GoogleCalendars {
 		} catch (e) {
 			if (e instanceof GoogleError && e.reconnect) {
 				const s = await this.load();
-				const a = s.accounts.find((x) => x.id === accountId);
+				const a = accountId === DRIVE_ACCOUNT ? s.drive : s.accounts.find((x) => x.id === accountId);
 				if (a) a.needsReconnect = true;
 				await this.save(s);
 			}
@@ -233,6 +256,34 @@ export class GoogleCalendars {
 		});
 		if (!res.ok) throw new GoogleError(`Google Calendar returned ${res.status}`);
 		return (await res.json()) as T;
+	}
+
+	/** An access token for the Drive backup sign-in. */
+	async driveToken(): Promise<string> {
+		if (!(await this.load()).drive) throw new GoogleError("Connect Google Drive first");
+		return this.accessToken(DRIVE_ACCOUNT);
+	}
+
+	async disconnectDrive() {
+		const s = await this.load();
+		const refresh = (await this.vault.reveal())[refreshName(DRIVE_ACCOUNT)];
+		if (refresh) await fetch(REVOKE_URL, { method: "POST", body: new URLSearchParams({ token: refresh }), signal: AbortSignal.timeout(10_000) }).catch(() => {});
+		await this.vault.delete(refreshName(DRIVE_ACCOUNT));
+		this.accessTokens.delete(DRIVE_ACCOUNT);
+		s.drive = undefined;
+		await this.save(s);
+	}
+
+	/** Put back Google state from a backup (sign-ins themselves come back with the vault). */
+	async restoreState(state: unknown) {
+		const s: GoogleState = { ...(state as GoogleState) };
+		s.accounts ??= [];
+		const current = await this.load();
+		// Keep this device's own Drive connection: it's the one that found the backup.
+		if (current.drive) s.drive = current.drive;
+		await this.save(s);
+		this.accessTokens.clear();
+		this.feedCache.clear();
 	}
 
 	async refreshCalendarList(accountId: string): Promise<GoogleAccount> {

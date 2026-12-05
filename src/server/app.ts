@@ -12,7 +12,11 @@ import { randomUUID } from "node:crypto";
 import { ConfigService } from "./config-service.ts";
 import { GoogleCalendars, GoogleError } from "./google.ts";
 import { Importer, type ImportSource } from "./importer.ts";
-import { applyToMirror as applyConfig, runImport } from "./apply.ts";
+import { applyToMirror as applyConfig, runImport, runRestore } from "./apply.ts";
+import { Backups, WrongPasswordError } from "./backup.ts";
+import { findGoogleClient } from "./google-client.ts";
+import { readFile as readFileP, writeFile as writeFileP } from "node:fs/promises";
+import { join as joinPath } from "node:path";
 import { validateConfig, type MirrorConfig } from "./mirror-config.ts";
 import type { ModuleManager } from "./modules.ts";
 import { REGIONS } from "./regions.ts";
@@ -90,6 +94,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 		if (await auth.isSetUp()) return fail(reply, 409, "A password is already set");
 		try {
 			await auth.setPassword(String(req.body?.password ?? ""));
+			await backups.rememberPassword(String(req.body?.password ?? ""));
 		} catch (e) {
 			return fail(reply, 400, (e as Error).message);
 		}
@@ -102,6 +107,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 			await new Promise((r) => setTimeout(r, 1000));
 			return fail(reply, 401, "Wrong password");
 		}
+		await backups.rememberPassword(String(req.body?.password ?? "")).catch(() => {});
 		startSession(reply);
 		return { ok: true };
 	});
@@ -340,6 +346,93 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 			importLog.running = false;
 		}
 	});
+
+	// ---- Google Drive backups and first-run setup ----
+
+	const backups = new Backups({ stateDir: deps.stateDir, mmDir: deps.mmDir, svc, google, importer, updateState: deps.updateState });
+	const welcomeFile = joinPath(deps.stateDir, "welcome.json");
+	// Mirrors whose control panel was set up before this screen existed don't need it.
+	if (existsSync(joinPath(deps.stateDir, "auth.json")) && !existsSync(welcomeFile)) {
+		await writeFileP(welcomeFile, JSON.stringify({ done: true, at: new Date().toISOString(), how: "existing" }));
+	}
+
+	app.get("/api/backup", async () => backups.status());
+
+	app.post("/api/backup/connect", async (_req, reply) => {
+		try {
+			return { url: await google.startSignIn(panelPort, undefined, "drive") };
+		} catch (e) {
+			return gfail(reply, e);
+		}
+	});
+
+	app.delete("/api/backup/drive", async () => {
+		await google.disconnectDrive();
+		return { ok: true };
+	});
+
+	app.get("/api/backup/list", async (_req, reply) => {
+		try {
+			return { backups: await backups.list() };
+		} catch (e) {
+			return gfail(reply, e);
+		}
+	});
+
+	app.post("/api/backup/run", async (_req, reply) => {
+		try {
+			return await lock.run(() => backups.backup(true));
+		} catch (e) {
+			return gfail(reply, e);
+		}
+	});
+
+	app.post<{ Body: { id?: string; password?: string } }>("/api/backup/restore", async (req, reply) => {
+		if (importLog.running) return fail(reply, 409, "Something is already being brought over");
+		let bundle;
+		try {
+			bundle = await backups.open(String(req.body?.id ?? ""), req.body?.password || undefined);
+		} catch (e) {
+			if (e instanceof WrongPasswordError) return fail(reply, 401, e.message, { needsPassword: true });
+			return gfail(reply, e);
+		}
+		importLog = { running: true, lines: [] };
+		const log = (l: string) => importLog.lines.push(l);
+		try {
+			const r = await lock.run(() => runRestore({ svc, mirror: deps.mirror, health: deps.health, backups }, bundle, log));
+			if (!r.ok) return fail(reply, 422, r.error, { problems: r.problems });
+			await writeFileP(welcomeFile, JSON.stringify({ done: true, at: new Date().toISOString(), how: "restored" }));
+			return r;
+		} catch (e) {
+			log(`Stopped: ${(e as Error).message}`);
+			return fail(reply, 400, (e as Error).message);
+		} finally {
+			importLog.running = false;
+		}
+	});
+
+	app.get("/api/welcome", async () => {
+		const done = await readFileP(welcomeFile, "utf8").then(() => true).catch(() => false);
+		return { done };
+	});
+
+	app.post<{ Body: { how?: string } }>("/api/welcome/done", async (req) => {
+		await writeFileP(welcomeFile, JSON.stringify({ done: true, at: new Date().toISOString(), how: String(req.body?.how ?? "fresh") }));
+		return { ok: true };
+	});
+
+	/** Look for a Google "Desktop app" client file already on this device (e.g. MMM-GoogleCalendar's). */
+	app.post("/api/google/client/detect", async (_req, reply) => {
+		const found = await findGoogleClient([deps.mmDir]);
+		if (!found) return fail(reply, 404, "No Google client file was found on this device");
+		await google.setClient(found.clientId, found.clientSecret);
+		return { ok: true, from: found.from };
+	});
+
+	// Background backups to Drive once it's connected; they only upload when something changed.
+	const autoBackup = setInterval(() => lock.run(() => backups.auto()).catch(() => {}), 10 * 60_000);
+	autoBackup.unref();
+	app.addHook("onClose", async () => clearInterval(autoBackup));
 
 	// ---- Modules ----
 
