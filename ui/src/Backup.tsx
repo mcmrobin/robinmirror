@@ -215,7 +215,13 @@ export function BackupCard() {
 	const load = async () => {
 		const s = await api<BackupStatus>("/backup");
 		setStatus(s);
-		if (s.drive && !s.drive.needsReconnect) api<{ backups: DriveBackup[] }>("/backup/list").then((r) => setBackups(r.backups)).catch((e) => setMsg({ kind: "error", text: e.message }));
+		if (s.drive && !s.drive.needsReconnect)
+			api<{ backups: DriveBackup[] }>("/backup/list")
+				.then((r) => setBackups(r.backups))
+				.catch(async (e) => {
+					setMsg({ kind: "error", text: e.message });
+					setStatus(await api<BackupStatus>("/backup"));
+				});
 	};
 	useEffect(() => {
 		load();
@@ -291,7 +297,11 @@ export function Welcome({ onDone }: { onDone: () => void }) {
 			setBackups(undefined);
 			api<{ backups: DriveBackup[] }>("/backup/list")
 				.then((r) => setBackups(r.backups))
-				.catch((e) => setError(e.message));
+				.catch(async (e) => {
+					setError(e.message);
+					// A sign-in Drive can't use sends the setup back to the Connect step.
+					setStatus(await api<BackupStatus>("/backup"));
+				});
 		}
 	};
 	useEffect(() => {
@@ -321,6 +331,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
 					<>
 						<h3>2. Connect Google Drive</h3>
 						<p className="muted">RobinMirror looks there for a backup of your mirror, and keeps backing up to it from now on.</p>
+						{error && <div className="banner error">{error}</div>}
 						<ConnectDrive onConnected={load} />
 					</>
 				)}

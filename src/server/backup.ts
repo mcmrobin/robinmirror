@@ -290,7 +290,14 @@ export class Backups {
 				`The Google Drive API is turned off for your Google project. Turn it on at https://console.cloud.google.com/apis/library/drive.googleapis.com${project ? `?project=${project}` : ""}, wait a minute, then try again.`
 			);
 		}
-		if (res.status === 401) throw new GoogleError("Google Drive sign-in expired. Connect Google Drive again.", true);
+		if (res.status === 401) {
+			await this.o.google.markDriveReconnect();
+			throw new GoogleError("Google Drive sign-in expired. Connect Google Drive again.", true);
+		}
+		if (reasons.includes("insufficientPermissions") || reasons.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT") || /insufficient authentication scopes/i.test(body.error?.message ?? "")) {
+			await this.o.google.markDriveReconnect();
+			throw new GoogleError("Google didn't give RobinMirror access to Drive. Connect again, and on Google's page tick the box for Google Drive files.", true);
+		}
 		throw new GoogleError(`Google Drive said: ${body.error?.message ?? res.status}`);
 	}
 

@@ -174,6 +174,16 @@ export class GoogleCalendars {
 			client_secret: clientSecret,
 			code_verifier: p.verifier
 		});
+		// Google lets people untick individual permissions on its consent page.
+		const granted = new Set((tok.scope ?? "").split(" "));
+		const needed = SCOPES[p.purpose].filter((x) => x.startsWith("https://"));
+		if (tok.scope && needed.some((x) => !granted.has(x))) {
+			throw new GoogleError(
+				p.purpose === "drive"
+					? "Google didn't give RobinMirror access to Drive. Connect again, and on Google's page tick the box for Google Drive files (RobinMirror only sees the files it makes)."
+					: "Google didn't give RobinMirror access to your calendars. Connect again, and on Google's page tick the box for viewing your calendars."
+			);
+		}
 		if (!tok.refresh_token) throw new GoogleError("Google didn't grant offline access. Remove RobinMirror from your Google account's third-party access and try again.");
 		const claims = tok.id_token ? JSON.parse(Buffer.from(tok.id_token.split(".")[1], "base64url").toString("utf8")) : {};
 		const email: string = claims.email ?? "unknown";
@@ -216,6 +226,7 @@ export class GoogleCalendars {
 			expires_in: number;
 			refresh_token?: string;
 			id_token?: string;
+			scope?: string;
 			error?: string;
 			error_description?: string;
 		};
@@ -262,6 +273,14 @@ export class GoogleCalendars {
 	async driveToken(): Promise<string> {
 		if (!(await this.load()).drive) throw new GoogleError("Connect Google Drive first");
 		return this.accessToken(DRIVE_ACCOUNT);
+	}
+
+	/** Drive answered that the saved sign-in can't be used for backups; ask for a new one. */
+	async markDriveReconnect() {
+		const s = await this.load();
+		if (s.drive) s.drive.needsReconnect = true;
+		this.accessTokens.delete(DRIVE_ACCOUNT);
+		await this.save(s);
 	}
 
 	async disconnectDrive() {
