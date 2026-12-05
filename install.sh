@@ -30,7 +30,9 @@ Usage: install.sh [options]   (run as root, e.g. with sudo)
 
   --user NAME         Account that runs the mirror (default: the user who ran sudo)
   --kiosk             Show the mirror full screen on this device's display when that user logs in
-  --import DIR        Bring over an existing MagicMirror² install: its config, custom.css and modules
+  --import DIR        Bring over an existing MagicMirror² install once the services are running: its
+                      layout, settings, custom.css and the modules its display uses (same versions,
+                      local changes and sign-in files). The old install itself is left untouched.
   --mm-version TAG    MagicMirror² release to install (default: latest)
   --ref REF           RobinMirror branch or tag (default: main)
   --source DIR        Install RobinMirror from a local git checkout instead of GitHub
@@ -140,41 +142,6 @@ fi
 as_user ln -sfn "$PREFIX/app/mirror-module/MMM-RobinMirror" "$MM/modules/MMM-RobinMirror"
 
 # ---------------------------------------------------------------------------
-if [[ -n "$IMPORT" ]]; then
-	say "Importing your existing MagicMirror² setup from $IMPORT"
-	if [[ -f "$STATE/mirror.json" ]]; then
-		echo "RobinMirror already manages this mirror's settings; skipping the config import."
-	else
-		for f in config.js config.env custom.css; do
-			if [[ -f "$IMPORT/config/$f" ]]; then
-				install -m 600 -o "$MIRROR_USER" -g "$(id -gn "$MIRROR_USER")" "$IMPORT/config/$f" "$MM/config/$f"
-			fi
-		done
-	fi
-	for dir in "$IMPORT"/modules/*/; do
-		name="$(basename "$dir")"
-		if [[ "$name" == default || "$name" == MMM-RobinMirror || -e "$MM/modules/$name" ]]; then continue; fi
-		if [[ -d "$dir/.git" ]]; then
-			url="$(git -C "$dir" remote get-url origin 2>/dev/null || true)"
-			commit="$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)"
-			if [[ "$url" == https://* ]]; then
-				echo "  $name (from $url)"
-				as_user git clone -q "$url" "$MM/modules/$name" && as_user git -C "$MM/modules/$name" -c advice.detachedHead=false checkout -q "$commit" 2>/dev/null || true
-			else
-				echo "  $name: copying as-is (no https remote, so it can't be updated automatically)"
-				cp -a "$dir" "$MM/modules/$name"
-			fi
-		else
-			echo "  $name: copying as-is (not a git checkout, so it can't be updated automatically)"
-			cp -a "$dir" "$MM/modules/$name"
-		fi
-		chown -R "$MIRROR_USER:" "$MM/modules/$name"
-		if [[ -f "$MM/modules/$name/package.json" ]] && grep -q '"dependencies"' "$MM/modules/$name/package.json"; then
-			lock=install; [[ -f "$MM/modules/$name/package-lock.json" ]] && lock=ci
-			( cd "$MM/modules/$name" && as_user npm "$lock" --omit=dev --no-audit --no-fund --loglevel=error ) || echo "  $name: npm install failed; check it in the control panel"
-		fi
-	done
-fi
 if [[ ! -f "$MM/config/config.js" ]]; then
 	install -m 644 -o "$MIRROR_USER" -g "$(id -gn "$MIRROR_USER")" "$PREFIX/app/packaging/default-config.js" "$MM/config/config.js"
 fi
@@ -234,6 +201,20 @@ if [[ $START -eq 1 ]]; then
 	else
 		user_ctl restart robinmirror-mm.service robinmirror.service
 		user_ctl start robinmirror-update.timer
+		if [[ -n "$IMPORT" ]]; then
+			if [[ -f "$STATE/imported-from.txt" ]]; then
+				echo "$IMPORT was already brought over in an earlier install; change the layout in the control panel."
+			else
+				say "Bringing over your MagicMirror² setup from $IMPORT"
+				# No display check here: the kiosk browser only starts at the next login.
+				if as_user env XDG_RUNTIME_DIR="/run/user/$MIRROR_UID" "$PREFIX/node/bin/node" "$PREFIX/app/bin/robinmirror.ts" import "$IMPORT" --yes \
+					--mode systemd --mm-dir "$MM" --state-dir "$STATE" --url "$MM_URL"; then
+					echo "$IMPORT $(date -Is)" | as_user tee "$STATE/imported-from.txt" >/dev/null
+				else
+					echo "The import didn't finish; the mirror keeps its starting layout. Try again from the control panel: Settings, Bring over an existing MagicMirror²."
+				fi
+			fi
+		fi
 	fi
 fi
 

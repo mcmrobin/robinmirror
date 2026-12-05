@@ -335,15 +335,15 @@ export function Welcome({ onDone }: { onDone: () => void }) {
 								<RestoreList backups={backups.slice(0, 5)} onRestored={() => setRestored(true)} />
 							</>
 						)}
-						{backups && backups.length === 0 && mode === "restore" && <p>No backups in your Google Drive yet, so this mirror starts fresh.</p>}
+						{backups && backups.length === 0 && mode === "restore" && <p>No backups in your Google Drive yet. Continue, and RobinMirror backs up this mirror from now on.</p>}
 						{mode === "import" && <ImportCard onImported={() => finish("imported")} />}
 						<div className="actions">
 							{backups && backups.length === 0 && mode === "restore" && (
 								<button className="primary" onClick={() => finish("fresh")}>
-									Start fresh
+									Continue
 								</button>
 							)}
-							{backups && backups.length > 0 && mode === "restore" && <button onClick={() => finish("fresh")}>Start fresh instead</button>}
+							{backups && backups.length > 0 && mode === "restore" && <button onClick={() => finish("fresh")}>Continue without restoring</button>}
 							{mode === "restore" ? (
 								<button onClick={() => setMode("import")}>Bring over an existing MagicMirror² instead</button>
 							) : (
