@@ -156,7 +156,9 @@ export class MirrorConfigStore {
 		} catch {
 			backup = undefined;
 		}
-		await writeFile(`${this.configJs}.tmp`, renderConfigJs(cfg));
+		// Some modules need their keys in config.js itself (the browser side uses them), so only this account may read it.
+		await writeFile(`${this.configJs}.tmp`, renderConfigJs(cfg), { mode: 0o600 });
+		await chmod(`${this.configJs}.tmp`, 0o600);
 		await rename(`${this.configJs}.tmp`, this.configJs);
 		return backup;
 	}
