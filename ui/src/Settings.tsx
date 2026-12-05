@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, type MirrorConfig } from "./api.ts";
+import { ImportCard } from "./Import.tsx";
 
 const FIELDS: { key: string; label: string; options?: (string | number)[]; help?: string }[] = [
 	{ key: "language", label: "Language", help: "Two-letter code, e.g. en, es, de" },
@@ -13,11 +14,13 @@ export function SettingsPage() {
 	const [draft, setDraft] = useState<Record<string, unknown>>({});
 	const [status, setStatus] = useState<{ kind: "busy" | "ok" | "error"; text: string }>();
 
-	useEffect(() => {
+	const load = () =>
 		api<{ config: MirrorConfig }>("/config").then((r) => {
 			setCfg(r.config);
 			setDraft(r.config.settings);
 		});
+	useEffect(() => {
+		load();
 	}, []);
 
 	async function save() {
@@ -63,7 +66,8 @@ export function SettingsPage() {
 					Save to mirror
 				</button>
 			</section>
-			<SecretsCard />
+			<SecretsCard key={cfg.modules.length + JSON.stringify(cfg.settings)} />
+			<ImportCard onImported={load} />
 		</div>
 	);
 }

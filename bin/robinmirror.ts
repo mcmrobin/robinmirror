@@ -18,6 +18,11 @@ Commands:
   update run [--only X]   Apply updates, health-check each one, roll back failures
   config adopt            Take over an existing config.js: move personal values into the encrypted
                           store and add RobinMirror's display health check (used by the installer)
+  import <source> [--all-modules] [--yes]
+                          Bring over an existing MagicMirror²: its layout, settings, custom.css and the
+                          modules its display uses. <source> is a folder here, or host[:folder] on
+                          another device reached over SSH (e.g. pi@raspberrypi.local). Without --yes it
+                          only shows what it would do.
   history                 Show recent update results
   pin <target>            Never auto-update a target (e.g. core, MMM-Foo)
   unpin <target>
@@ -44,6 +49,8 @@ const { values, positionals } = parseArgs({
 		host: { type: "string", default: "localhost" },
 		port: { type: "string", default: "8090" },
 		"require-display": { type: "boolean" },
+		"all-modules": { type: "boolean" },
+		yes: { type: "boolean", short: "y" },
 		help: { type: "boolean", short: "h" }
 	}
 });
@@ -101,6 +108,36 @@ async function main(): Promise<number> {
 			const { ConfigService } = await import("../src/server/config-service.ts");
 			const cfg = await new ConfigService({ stateDir, mmDir }).adopt();
 			console.log(`Adopted config with ${cfg.modules.length} modules.`);
+			return 0;
+		}
+		case "import": {
+			if (!sub) break;
+			const { ConfigService } = await import("../src/server/config-service.ts");
+			const { GoogleCalendars } = await import("../src/server/google.ts");
+			const { Importer } = await import("../src/server/importer.ts");
+			const { runImport } = await import("../src/server/apply.ts");
+			const m = sub.match(/^([^/:~][^:]*):(.*)$/);
+			const source = m ? { kind: "ssh" as const, host: m[1], dir: m[2] || undefined } : sub.includes("/") || sub.startsWith("~") ? { kind: "local" as const, dir: sub } : { kind: "ssh" as const, host: sub };
+			const svc = new ConfigService({ stateDir, mmDir });
+			const importer = new Importer({ mmDir, nodeBin });
+			const p = await importer.preview(source);
+			const chosen = p.modules.filter((x) => x.used || values["all-modules"]).map((x) => x.name);
+			console.log(`MagicMirror² ${p.version ?? ""} at ${p.dir} on ${p.source}: ${p.layout.length} modules on the display.`);
+			for (const x of p.modules) console.log(`  ${chosen.includes(x.name) ? "bring" : "skip "}  ${x.name}${x.used ? "" : " (not on the display)"}`);
+			for (const pr of p.problems) console.log(`  note: ${pr}`);
+			if (!values.yes) {
+				console.log("Nothing changed. Run again with --yes to bring it over.");
+				return 0;
+			}
+			const rt = createRuntime(runtimeOptions);
+			const google = new GoogleCalendars({ stateDir, vault: svc.vault });
+			const r = await runImport({ svc, mirror: rt.mirror, health: rt.health, importer, google }, p.id, chosen, (l) => console.log(l));
+			if (!r.ok) {
+				console.error(r.error);
+				for (const pr of r.problems) console.error(`  ${pr}`);
+				return 2;
+			}
+			for (const n of r.notes) console.log(`note: ${n}`);
 			return 0;
 		}
 		case "history": {

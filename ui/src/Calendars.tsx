@@ -231,10 +231,23 @@ function ClientSetup({ onSaved, canCancel, onCancel }: { onSaved: () => void; ca
 	const [error, setError] = useState<string>();
 	const port = location.port || "8090";
 
-	async function save() {
+	async function fromFile(file: File | undefined) {
+		if (!file) return;
 		setError(undefined);
 		try {
-			await api("/google/client", { method: "PUT", body: { clientId, clientSecret: secret } });
+			const c = JSON.parse(await file.text());
+			const k = c.installed ?? c.web;
+			if (!c.installed) throw new Error(k ? "That file is for a Web application client. Create a Desktop app client instead." : "That isn't a Google client file.");
+			await save(k.client_id, k.client_secret);
+		} catch (e) {
+			setError((e as Error).message);
+		}
+	}
+
+	async function save(id = clientId, sec = secret) {
+		setError(undefined);
+		try {
+			await api("/google/client", { method: "PUT", body: { clientId: id, clientSecret: sec } });
 			onSaved();
 		} catch (e) {
 			setError((e as ApiError).message);
@@ -281,12 +294,20 @@ function ClientSetup({ onSaved, canCancel, onCancel }: { onSaved: () => void; ca
 					<a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">
 						Clients
 					</a>
-					, create a client with application type <b>Desktop app</b>. Copy its client ID and client secret into the boxes below.
+					, create a client with application type <b>Desktop app</b>. In the dialog that shows the new client, click{" "}
+					<b>Download JSON</b> and choose that file below. (If you already have a MagicMirror² with MMM-GoogleCalendar, use
+					"Bring over an existing MagicMirror²" in Settings instead: it reuses that client.)
 				</li>
 			</ol>
 			<p className="muted small">
 				Sign-ins come back to this mirror at http://127.0.0.1:{port}, which Google allows for desktop apps without any extra setup.
 			</p>
+			<label>
+				Google client file (client_secret_….json or credentials.json)
+				<input type="file" accept="application/json,.json" onChange={(e) => fromFile(e.target.files?.[0])} />
+			</label>
+			<details>
+				<summary className="muted small">Or type the client ID and secret</summary>
 			<label>
 				Client ID
 				<input placeholder="123456789-abc.apps.googleusercontent.com" value={clientId} onChange={(e) => setClientId(e.target.value)} />
@@ -295,11 +316,12 @@ function ClientSetup({ onSaved, canCancel, onCancel }: { onSaved: () => void; ca
 				Client secret
 				<input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} />
 			</label>
-			{error && <p className="error">{error}</p>}
-			<div className="actions">
-				<button className="primary" disabled={!clientId || !secret} onClick={save}>
+				<button className="primary" disabled={!clientId || !secret} onClick={() => save()}>
 					Save
 				</button>
+			</details>
+			{error && <p className="error">{error}</p>}
+			<div className="actions">
 				{canCancel && <button onClick={onCancel}>Cancel</button>}
 			</div>
 		</section>

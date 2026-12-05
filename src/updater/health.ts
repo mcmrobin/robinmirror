@@ -104,7 +104,14 @@ export class HttpHealthCheck implements HealthCheck {
 		const notes: string[] = [];
 		if (up && this.opts.clientReportUrl) {
 			const report = await this.waitForClient();
-			if (report) problems.push(...report.errors.map((e) => `display: ${e}`));
+			if (report) {
+				for (const e of report.errors) {
+					// A started module whose extra file is missing (e.g. a script it doesn't really need) still works.
+					const extra = e.match(/^Error on loading (?:script|stylesheet): modules\/([^/]+)\//);
+					if (extra && report.modules.includes(extra[1])) notes.push(`${extra[1]} started, but one of its files is missing: ${e}`);
+					else problems.push(`display: ${e}`);
+				}
+			}
 			else if (this.opts.requireClient) problems.push("No display reported in after the restart");
 			else notes.push("No display was open, so the on-screen page wasn't checked");
 		}

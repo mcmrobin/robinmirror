@@ -23,8 +23,9 @@ to run a mirror day to day.
 | Layout | Type region names like `top_left` in `config.js` | Drag modules onto a picture of the screen |
 | Module settings | Hand-edit JavaScript objects | Forms with validation |
 | Calendar links, API keys | Plain text in `config.js` | Entered in forms, stored encrypted on the device |
-| Private Google calendars | Copy each calendar's secret iCal link | Sign in with Google and tick the calendars to show |
+| Private Google calendars | Copy each calendar's secret iCal link, or run a module's sign-in script in a terminal | Sign in with Google and tick the calendars to show; the Google client file is uploaded, or reused from an imported mirror |
 | Bank data | Not available | Read-only bank connection with utility and spending trends |
+| Moving to a new device | Copy folders and config by hand, re-run each module's sign-in script | "Bring over an existing MagicMirror²" copies the layout, the modules the display uses (same versions, local changes and saved sign-ins included) from this device or another one over SSH |
 | Running | Start it yourself, or pm2 / autostart scripts | systemd services with restart on failure and logs |
 
 ```mermaid

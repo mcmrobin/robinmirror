@@ -11,6 +11,8 @@ import { Auth } from "./auth.ts";
 import { randomUUID } from "node:crypto";
 import { ConfigService } from "./config-service.ts";
 import { GoogleCalendars, GoogleError } from "./google.ts";
+import { Importer, type ImportSource } from "./importer.ts";
+import { applyToMirror as applyConfig, runImport } from "./apply.ts";
 import { validateConfig, type MirrorConfig } from "./mirror-config.ts";
 import type { ModuleManager } from "./modules.ts";
 import { REGIONS } from "./regions.ts";
@@ -29,6 +31,8 @@ export interface AppDeps {
 	uiDir?: string;
 	secureCookies?: boolean;
 	vault?: Vault;
+	/** Node used to run MagicMirror² and module installs. */
+	nodeBin?: string;
 	/** The control panel's own port, used for Google's loopback redirect and local calendar feeds. */
 	panelPort?: number;
 }
@@ -112,18 +116,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
 	const loadConfig = () => svc.load();
 
-	/** Write config files, restart the mirror and check it; put the old files back if it isn't healthy. */
-	async function applyToMirror(cfg: MirrorConfig) {
-		const w = await svc.write(cfg);
-		if (!w.ok) return { ok: false as const, problems: w.problems };
-		await deps.health.mark();
-		await deps.mirror.restart();
-		const h = await deps.health.check();
-		if (h.ok) return { ok: true as const, notes: h.notes ?? [] };
-		await w.undo();
-		await deps.mirror.restart();
-		return { ok: false as const, problems: h.problems, restored: true };
-	}
+	const applyToMirror = (cfg: MirrorConfig) => applyConfig({ svc, mirror: deps.mirror, health: deps.health }, cfg);
 
 	app.get("/api/config", async () => ({ config: await loadConfig(), regions: REGIONS }));
 
@@ -309,6 +302,42 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 			return reply.type("text/calendar; charset=utf-8").send(ics);
 		} catch (e) {
 			return reply.code(502).send((e as Error).message);
+		}
+	});
+
+	// ---- Bring over an existing MagicMirror² ----
+
+	const importer = new Importer({ mmDir: deps.mmDir, nodeBin: deps.nodeBin });
+	let importLog: { running: boolean; lines: string[] } = { running: false, lines: [] };
+
+	app.post<{ Body: { kind?: string; host?: string; dir?: string } }>("/api/import/preview", async (req, reply) => {
+		const b = req.body ?? {};
+		const dir = b.dir?.trim() || undefined;
+		const source: ImportSource = b.kind === "ssh" ? { kind: "ssh", host: String(b.host ?? "").trim(), dir } : { kind: "local", dir };
+		try {
+			return { preview: await importer.preview(source) };
+		} catch (e) {
+			return fail(reply, 400, (e as Error).message);
+		}
+	});
+
+	app.get("/api/import/progress", async () => importLog);
+
+	app.post<{ Body: { id?: string; modules?: string[] } }>("/api/import/apply", async (req, reply) => {
+		if (importLog.running) return fail(reply, 409, "An import is already running");
+		importLog = { running: true, lines: [] };
+		const log = (s: string) => importLog.lines.push(s);
+		try {
+			const r = await lock.run(() =>
+				runImport({ svc, mirror: deps.mirror, health: deps.health, importer, google }, String(req.body?.id ?? ""), (req.body?.modules ?? []).map(String), log)
+			);
+			if (r.ok) return r;
+			return fail(reply, 422, r.error, { problems: r.problems });
+		} catch (e) {
+			log(`Stopped: ${(e as Error).message}`);
+			return fail(reply, 400, (e as Error).message);
+		} finally {
+			importLog.running = false;
 		}
 	});
 
